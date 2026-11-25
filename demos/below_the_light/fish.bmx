@@ -8,9 +8,12 @@ Type TDiveSchool
 	Field fish:TLitSpriteNode[CAPACITY]
 	Field x:Float[CAPACITY], y:Float[CAPACITY], vx:Float[CAPACITY], vy:Float[CAPACITY]
 	Field ax:Float[CAPACITY], ay:Float[CAPACITY], alarm:Float[CAPACITY]
+	Field routeSeed:Long, routeState:Long
+	Field fromX:Float, fromY:Float, toX:Float, toY:Float, legTime:Float, legDuration:Float
 	Field nearbyRockIndices:Int[]
 	Field colour:TImage, normal:TImage
-	Method Init(world:TLayerNode, lighting:TSceneLighting, kind:Int = 0, number:Int = 28, anchorX:Float = 620, anchorY:Float = -680)
+	Method Init(world:TLayerNode, lighting:TSceneLighting, kind:Int = 0, number:Int = 28, anchorX:Float = 620, anchorY:Float = -680, caveSeed:Int = 7, schoolIndex:Int = 0)
+		routeSeed = 1 + (Long(caveSeed) + Long(schoolIndex + 1) * 104729) Mod 2147483646
 		species = kind
 		count = Max(1, Min(CAPACITY, number))
 		homeX = anchorX
@@ -61,12 +64,34 @@ Type TDiveSchool
 		Reset()
 	End Method
 
+	' Each school draws a new destination and travel time only when it turns.
+	Method RouteFraction:Float()
+		routeState = (routeState * 48271) Mod 2147483647
+		Return Float(routeState) / 2147483647.0
+	End Method
+
+	Method NextLeg()
+		fromX = toX
+		fromY = toY
+		Local angle:Float = 360 * RouteFraction()
+		Local reach:Float = roam * (0.45 + 0.55 * RouteFraction())
+		toX = Cos(angle) * reach
+		toY = Sin(angle) * reach * 0.65
+		legDuration = 3.5 + 5 * RouteFraction()
+	End Method
+
 	Method Reset()
+		routeState = routeSeed
+		toX = 0
+		toY = 0
+		legTime = 0
+		NextLeg()
+		Local heading:Float = ATan2(toY, toX)
 		For Local i:Int = 0 Until COUNT
-			x[i] = homeX + Cos(i * 137.5) * (20 + i * 3)
-			y[i] = homeY + Sin(i * 137.5) * (18 + i * 2)
-			vx[i] = cruise * 0.6
-			vy[i] = 0
+			x[i] = homeX + Cos(heading + i * 137.5) * (20 + i * 3)
+			y[i] = homeY + Sin(heading + i * 137.5) * (18 + i * 2)
+			vx[i] = Cos(heading) * cruise * 0.6
+			vy[i] = Sin(heading) * cruise * 0.6
 			alarm[i] = 0
 			fish[i].SetPosition(x[i], y[i])
 		Next
@@ -102,7 +127,15 @@ Type TDiveSchool
 		Local steps:Int = Max(1, Int(Ceil(dt * 60))), stepTime:Float = dt / steps
 		For Local substep:Int = 0 Until steps
 			Local nearby:Int = SelectNearbyRocks(rocks)
-			Local targetX:Float = homeX + Sin(time * 9) * roam, targetY:Float = homeY + Sin(time * 13) * roam * 0.625
+			legTime :+ stepTime
+			While legTime >= legDuration
+				legTime :- legDuration
+				NextLeg()
+			Wend
+			Local t:Float = legTime / legDuration
+			t = t * t * (3 - 2 * t)
+			Local targetX:Float = homeX + fromX + (toX - fromX) * t
+			Local targetY:Float = homeY + fromY + (toY - fromY) * t
 			For Local i:Int = 0 Until COUNT
 				Local cx:Float, cy:Float, avx:Float, avy:Float, sepX:Float, sepY:Float, neighbours:Int
 				For Local j:Int = 0 Until COUNT

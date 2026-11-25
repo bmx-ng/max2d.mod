@@ -198,7 +198,7 @@ Type TDive
 		schools = New TDiveSchool[map.habitatX.Length]
 		For Local i:Int = 0 Until schools.Length
 			schools[i] = New TDiveSchool
-			schools[i].Init(world, lighting, map.habitatKind[i], map.habitatCount[i], map.habitatX[i], map.habitatY[i])
+			schools[i].Init(world, lighting, map.habitatKind[i], map.habitatCount[i], map.habitatX[i], map.habitatY[i], map.seed, i)
 		Next
 
 		For Local school:TDiveSchool = EachIn schools
