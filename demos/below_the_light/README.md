@@ -388,7 +388,9 @@ object's possible travel between refreshes.
 
 ### Fish, bubbles and surface light
 
-Fish schools use separation, alignment and cohesion, plus submarine and rock
+Each school picks successive waypoints around its habitat using a random stream
+seeded by the cave and school index. Its initial heading and time between turns
+are repeatable on replay. Fish schools use separation, alignment and cohesion, plus submarine and rock
 avoidance. Positions, velocities and accelerations live in fixed arrays; lit
 sprite nodes display the result. Distant groups pause simulation.
 
