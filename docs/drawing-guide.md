@@ -52,6 +52,65 @@ the current output and drawing transform. Enlarging the built-in bitmap font
 still enlarges its pixels. In native mode one logical unit is one output pixel;
 it does not preserve the physical size of a window-coordinate UI automatically.
 
+## Embedded viewports
+
+Use `TMax2DViewport` when a game, map or preview occupies part of a larger
+window. Create one instance per view and reuse it. The rectangle passed to
+`Draw` uses the parent’s virtual screen coordinates. Inside the callback the
+scene has its own resolution, origin and clip. The parent retains its drawing
+state, camera, render target and input mapping when the callback returns.
+
+```blitzmax
+Local preview:TMax2DViewport = New TMax2DViewport
+preview.SetVirtualResolution(640, 480, VIRTUAL_LETTERBOX)
+
+' In the window's draw loop
+preview.Draw(20, 40, 800, 500, Function()
+    SetColor(60, 170, 230)
+    DrawOval(310, 230, 20, 20)
+End Function, Function()
+    Local x:Float, y:Float
+    preview.InputMapping().VirtualToNative(320, 240, x, y)
+    DrawText("Player", Int(x) + 12, Int(y))
+End Function)
+```
+
+Choose the resolution to match the standalone game.
+
+- `SetVirtualResolution(640, 480, VIRTUAL_LETTERBOX)` preserves aspect ratio
+  and rasterises at the rectangle's output resolution. Use `VIRTUAL_STRETCH`
+  to fill both axes or `VIRTUAL_INTEGER` for whole-number enlargement.
+- `SetFramebufferResolution(640, 480, VIRTUAL_INTEGER)` renders at exactly
+  640 × 480 pixels and presents the texture using nearest-neighbour sampling.
+  Integer mode fits fractionally below 1×.
+- `SetNativeResolution()` uses one drawing unit per output pixel. This is the
+  default. `SetBarColor($102030)` changes unused presentation space.
+
+The optional second callback draws at native resolution, including the bars.
+It runs after scaling, so text can stay crisp even over deliberately enlarged
+pixels. Use `InputMapping().VirtualToNative` to position labels over scene
+objects. The window owns `Flip`. Call `ReleaseFrames()` when finished with
+the viewport to release its cached GPU images.
+
+For input, use `WindowToVirtual` or `WindowToWorld` in the scene callback.
+They account for the parent window, embedded rectangle, display density and
+bars. In an update or event handler, use the last scene snapshot directly.
+
+```blitzmax
+Local input:TMax2DInputMapping = preview.InputMapping()
+Local x:Float, y:Float
+If input And input.WindowToVirtual(MouseX(), MouseY(), x, y) Then
+    ' x and y are in the 640 × 480 scene.
+End If
+```
+
+`InputMapping()` is Null before the first draw or after reconfiguration.
+Outside points return False with unclamped coordinates for captured drags.
+`WindowDeltaToVirtual` converts relative motion without translating it.
+If a host already supplies coordinates in the parent's virtual units, use
+`ParentToVirtual` and `ParentDeltaToVirtual` to avoid applying the window
+scale twice. Ordinary render images have no implicit window placement.
+
 ## Input and local hit testing
 
 `GetVirtualMouse(x,y)` returns coordinates and a Boolean indicating whether the

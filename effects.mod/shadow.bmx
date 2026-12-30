@@ -23,16 +23,26 @@ Type TMax2DShadow
 	about: The current radius must fit the pyramid. Identical preparation preserves the cached result; a changed layout invalidates it. Buffer-owner context, resize and release rules apply. Result requires a successful Update on the new layout.
 	End Rem
 	Method Prepare(width:Int, height:Int, reductionLevels:Int = 2, pixelFormat:Int = PF_RGBA8888)
-		If width <= 0 Or height <= 0 Or reductionLevels < 0 Then Throw "Max2D Effects: invalid shadow layout"
+		If width <= 0 Or height <= 0 Or reductionLevels < 0 Then
+			Throw "Max2D Effects: invalid shadow layout"
+		End If
+
 		Local w:Int = width, h:Int = height
 		For Local i:Int = 0 Until reductionLevels
-			If w = 1 And h = 1 Then Throw "Max2D Effects: too many shadow reduction levels"
-			w = w/2+w Mod 2; h = h/2+h Mod 2
+			If w = 1 And h = 1 Then
+				Throw "Max2D Effects: too many shadow reduction levels"
+			End If
+
+			w = w / 2 + w Mod 2; h = h / 2 + h Mod 2
 		Next
+
 		CheckRadius(width, height, w, h)
 		buffers.Prepare(width, height, 2, reductionLevels, pixelFormat)
 		Local image:TRenderImage = buffers.Image(1)
-		If image <> cached Then valid = False
+		If image <> cached Then
+			valid = False
+		End If
+
 		cached = image
 		Self.width = width; Self.height = height
 		smallestWidth = w; smallestHeight = h
@@ -63,9 +73,18 @@ Type TMax2DShadow
 	End Rem
 	Method Update:TRenderImage(source:TRenderImage)
 		Local destination:TRenderImage = buffers.Image(1)
-		If Not source Then Throw "Max2D Effects: shadow source is null"
-		If source = destination Then Throw "Max2D Effects: shadow cannot sample its cached result"
-		If source.width <> width Or source.height <> height Then Throw "Max2D Effects: shadow source dimensions must match prepared buffers"
+		If Not source Then
+			Throw "Max2D Effects: shadow source is null"
+		End If
+
+		If source = destination Then
+			Throw "Max2D Effects: shadow cannot sample its cached result"
+		End If
+
+		If source.width <> width Or source.height <> height Then
+			Throw "Max2D Effects: shadow source dimensions must match prepared buffers"
+		End If
+
 		CheckRadius(width, height, smallestWidth, smallestHeight)
 		Local scope:TMax2DStateScope = ScopedMax2DState()
 		Try
@@ -80,6 +99,7 @@ Type TMax2DShadow
 		Finally
 			scope.Close()
 		End Try
+
 		Return destination
 	End Method
 
@@ -90,7 +110,10 @@ Type TMax2DShadow
 	End Rem
 	Method Result:TRenderImage()
 		Local image:TRenderImage = buffers.Image(1)
-		If Not valid Then Throw "Max2D Effects: shadow result requires a successful Update"
+		If Not valid Then
+			Throw "Max2D Effects: shadow result requires a successful Update"
+		End If
+
 		Return image
 	End Method
 
@@ -106,7 +129,9 @@ Type TMax2DShadow
 
 	Private
 	Method CheckRadius(w:Int, h:Int, sw:Int, sh:Int)
-		If blur.GetRadius()*Float(sw)/w > 4 Or blur.GetRadius()*Float(sh)/h > 4 Then Throw "Max2D Effects: shadow radius requires more reduction levels"
+		If blur.GetRadius() * Float(sw) / w > 4 Or blur.GetRadius() * Float(sh) / h > 4 Then
+			Throw "Max2D Effects: shadow radius requires more reduction levels"
+		End If
 	End Method
 End Type
 

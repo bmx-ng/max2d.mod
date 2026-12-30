@@ -160,7 +160,7 @@ static void fill(Sprite *sprites,int count,int scene) {
 	}
 }
 int sprite_probe(SDL_Window *window) {
-	GPUContext *c=m2d_gpu_open(window);
+	GPUContext *c=m2d_gpu_open(window,0);
 	if(!c) return 0;
 	if(strcmp(m2d_gpu_name(c),"metal")) { m2d_gpu_close(c); return fail("Prototype requires Metal"); }
 	const char *depth=SDL_getenv("MAX2D_PROBE_INFLIGHT");

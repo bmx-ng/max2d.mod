@@ -18,8 +18,11 @@ Type TMax2DEffectChain
 	End Rem
 	Method SetEffects(effects:TMax2DImageEffect[])
 		For Local effect:TMax2DImageEffect = EachIn effects
-			If Not effect Then Throw "Max2D Effects: chain entries must not be null"
+			If Not effect Then
+				Throw "Max2D Effects: chain entries must not be null"
+			End If
 		Next
+
 		Self.effects = effects[..]
 		valid = False; prepared = False
 	End Method
@@ -33,10 +36,16 @@ Type TMax2DEffectChain
 	End Rem
 	Method Prepare(width:Int, height:Int, pixelFormat:Int = PF_RGBA8888)
 		Local count:Int = 1
-		If effects.Length > 1 Then count = 2
+		If effects.Length > 1 Then
+			count = 2
+		End If
+
 		buffers.Prepare(width, height, count, -1, pixelFormat)
 		Local image:TRenderImage = buffers.Image(0)
-		If image <> cached Then valid = False
+		If image <> cached Then
+			valid = False
+		End If
+
 		cached = image
 		prepared = True
 	End Method
@@ -48,7 +57,10 @@ Type TMax2DEffectChain
 	about: Requires Prepare after SetEffects. An empty chain copies the source. Source and output must be distinct and equal in size. Every call rebuilds the result. A failed update invalidates Result because output pixels may have changed. No render images or effect arrays are allocated during updates.
 	End Rem
 	Method Update:TRenderImage(source:TRenderImage)
-		If Not prepared Then Throw "Max2D Effects: prepare the chain before updating"
+		If Not prepared Then
+			Throw "Max2D Effects: prepare the chain before updating"
+		End If
+
 		valid = False
 		Local image:TRenderImage = buffers.ApplyChain(source, 0, effects)
 		valid = True
@@ -62,7 +74,10 @@ Type TMax2DEffectChain
 	End Rem
 	Method Result:TRenderImage()
 		Local image:TRenderImage = buffers.Image(0)
-		If Not valid Then Throw "Max2D Effects: chain result requires a successful Update"
+		If Not valid Then
+			Throw "Max2D Effects: chain result requires a successful Update"
+		End If
+
 		Return image
 	End Method
 

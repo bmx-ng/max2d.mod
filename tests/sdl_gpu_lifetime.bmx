@@ -4,6 +4,7 @@ Import BRL.StandardIO
 Function Check(ok:Int,message:String)
 	If Not ok Then Throw message
 End Function
+If AppArgs.Length>1 And AppArgs[1]="--vulkan" Then SetGraphicsDriver(SDLVulkanMax2DDriver(),0)
 Try
 	Local graphics:TGraphics=Graphics(80,60,0,0)
 	Check(graphics<>Null,"Create graphics")
@@ -21,6 +22,26 @@ Try
 	SetColor(0,255,0)
 	DrawRect(4,4,2,2)
 	FlushMax2D()
+	Local gpu:TSDLGPUMax2DContext=TSDLGPUMax2DContext(context)
+	If SDLGPUMax2DDriverName()="vulkan" Then
+		Check(gpu.SubmissionStats().submissionLimit=32,"Vulkan submission default")
+		gpu.SetVulkanSubmissionLimit(5)
+		' Interleave texture uploads with drawing without presenting or reading back.
+		SetColor(255,255,255)
+		For Local i:Int=0 Until 96
+			pixels.ClearPixels($ff000040+i)
+			Local stamp:TImage=LoadImage(pixels,0)
+			DrawImage(stamp,6,6)
+			FlushMax2D()
+			stamp.ReleaseFrames()
+		Next
+		Local queue:TSDLGPUSubmissionStats=gpu.SubmissionStats()
+		Check(queue.checkpoints>0 And queue.peakTracked=5 And queue.tracked<=5,"Upload queue exceeded limit")
+		Check(ReadRenderImage(target).ReadPixel(6,6)=$ff00009f,"Texture order across checkpoints")
+		Check(gpu.SubmissionStats().tracked=0,"Readback retires preceding submissions")
+	Else
+		Check(gpu.SubmissionStats().submissionLimit=0,"Unexpected Vulkan queue")
+	End If
 	Local oldFrame:TImageFrame=image.Frame()
 	Local registered:Int=context.frames.Count()
 	image.ReleaseFrames()

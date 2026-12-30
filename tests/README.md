@@ -241,6 +241,9 @@ virtual/input mapping, resizing, context switching and cross-context rejection.
 `sdl_gpu_lifetime` queues 45,000 image draws to cross the native vertex-queue
 limit, releases queued source textures, recreates image frames, repeatedly resizes
 the window, samples a released render-image source and checks context cleanup.
+On Vulkan it also interleaves uploads and drawing under a five-command limit,
+verifies the final pixels and checks that readback retires the pending fences.
+Pass `--vulkan` to the compiled test to request that driver explicitly.
 
 Run `python3 tests/run_regressions.py sdlgpu-window` separately for the shared
 SDL3 fullscreen test with the native backend. It switches between windowed,

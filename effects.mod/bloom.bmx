@@ -12,7 +12,7 @@ Type TMax2DBloom
 	Field cached:TRenderImage
 	Field opaqueBackground:Int = True
 	Field transparentBlend:Int = CreateBlendMode(BLEND_SRC_ALPHA, BLEND_ONE)
-	Field drawingState:TLayerDrawingState=New TLayerDrawingState
+	Field drawingState:TLayerDrawingState = New TLayerDrawingState
 	Field valid:Int
 	Field width:Int, height:Int, smallestWidth:Int, smallestHeight:Int
 
@@ -26,16 +26,26 @@ Type TMax2DBloom
 	about: The current radius must fit the selected pyramid. An identical layout preserves the cached result. A changed layout invalidates it. Existing buffer-owner context, resize and release rules apply. Call Update before Result on a new layout.
 	End Rem
 	Method Prepare(width:Int, height:Int, reductionLevels:Int = 2, pixelFormat:Int = PF_RGBA16F)
-		If width <= 0 Or height <= 0 Or reductionLevels < 0 Then Throw "Max2D Effects: invalid bloom layout"
+		If width <= 0 Or height <= 0 Or reductionLevels < 0 Then
+			Throw "Max2D Effects: invalid bloom layout"
+		End If
+
 		Local w:Int = width, h:Int = height
 		For Local i:Int = 0 Until reductionLevels
-			If w = 1 And h = 1 Then Throw "Max2D Effects: too many bloom reduction levels"
-			w = w/2+w Mod 2; h = h/2+h Mod 2
+			If w = 1 And h = 1 Then
+				Throw "Max2D Effects: too many bloom reduction levels"
+			End If
+
+			w = w / 2 + w Mod 2; h = h / 2 + h Mod 2
 		Next
+
 		CheckRadius(width, height, w, h)
 		buffers.Prepare(width, height, 3, reductionLevels, pixelFormat)
 		Local image:TRenderImage = buffers.Image(2)
-		If image <> cached Then valid = False
+		If image <> cached Then
+			valid = False
+		End If
+
 		cached = image
 		Self.width = width; Self.height = height
 		smallestWidth = w; smallestHeight = h
@@ -49,6 +59,7 @@ Type TMax2DBloom
 	Method SetThreshold(value:Float)
 		bright.SetThreshold(value)
 	End Method
+
 	Rem
 	bbdoc: Returns the bright-pass threshold.
 	returns: The bright-pass threshold.
@@ -56,6 +67,7 @@ Type TMax2DBloom
 	Method GetThreshold:Float()
 		Return bright.GetThreshold()
 	End Method
+
 	Rem
 	bbdoc: Sets the finite, nonnegative blur radius in full-resolution source pixels.
 	param: Finite nonnegative blur radius in full-resolution source pixels.
@@ -64,6 +76,7 @@ Type TMax2DBloom
 	Method SetRadius(value:Float)
 		blur.SetRadius(value)
 	End Method
+
 	Rem
 	bbdoc: Returns the blur radius.
 	returns: The blur radius.
@@ -71,6 +84,7 @@ Type TMax2DBloom
 	Method GetRadius:Float()
 		Return blur.GetRadius()
 	End Method
+
 	Rem
 	bbdoc: Sets finite, nonnegative bloom intensity; one is unchanged glow, zero suppresses it.
 	param: Finite nonnegative colour multiplier; zero removes this contribution.
@@ -79,6 +93,7 @@ Type TMax2DBloom
 	Method SetIntensity(value:Float)
 		gain.SetExposure(value)
 	End Method
+
 	Rem
 	bbdoc: Returns the bloom intensity multiplier.
 	returns: The bloom intensity multiplier.
@@ -87,47 +102,50 @@ Type TMax2DBloom
 		Return gain.GetExposure()
 	End Method
 
- Rem
- bbdoc: Chooses opaque-black composition (default True) or transparent composition.
- param: True for opaque-black composition, False to preserve transparent composition.
- about: Takes effect on the next Update without reallocating textures. Transparent output adds bloom RGB and combines source and glow alpha as coverage: a = glowAlpha + sourceAlpha*(1-glowAlpha). Glow coverage scales with intensity up to one; higher intensity increases RGB only. Zero intensity preserves source RGBA. Present with ordinary ALPHABLEND; this is a composited glow, not additive lighting applied to the eventual background.
- End Rem
- Method SetOpaqueBackground(value:Int)
-  opaqueBackground = value <> 0
- End Method
- Rem
- bbdoc: Returns whether composition fills the canvas with opaque black.
- returns: Whether composition fills the canvas with opaque black.
- End Rem
- Method GetOpaqueBackground:Int()
-  Return opaqueBackground
- End Method
- Private
- Method SelectGlowBlend()
-  If opaqueBackground Then
-   SetBlend(LIGHTBLEND)
-  Else
-   SetBlend(transparentBlend)
-  End If
- End Method
- Public
+	Rem
+	bbdoc: Chooses opaque-black composition (default True) or transparent composition.
+	param: True for opaque-black composition, False to preserve transparent composition.
+	about: Takes effect on the next Update without reallocating textures. Transparent output adds bloom RGB and combines source and glow alpha as coverage: a = glowAlpha + sourceAlpha*(1-glowAlpha). Glow coverage scales with intensity up to one; higher intensity increases RGB only. Zero intensity preserves source RGBA. Present with ordinary ALPHABLEND; this is a composited glow, not additive lighting applied to the eventual background.
+	End Rem
+	Method SetOpaqueBackground(value:Int)
+		opaqueBackground = value <> 0
+	End Method
 
- Rem
- bbdoc: Validates bloom effects on the prepared targets without changing pixels or caller state.
- about: Call after Prepare. Throws when the selected backend cannot perform extraction, blur or additive composition for this format.
- End Rem
- Method ValidateSupport()
-  Local scope:SLayerDrawingScope = drawingState.Open()
-  Try
-   SetBlend(SOLIDBLEND)
-   CheckScaledBlurTarget(buffers.Image(0), bright)
-   CheckScaledBlurTarget(buffers.Image(1), blurSupport)
-   SelectGlowBlend()
-   CheckScaledBlurTarget(buffers.Image(2), gain)
-  Finally
-   scope.Close()
-  End Try
- End Method
+	Rem
+	bbdoc: Returns whether composition fills the canvas with opaque black.
+	returns: Whether composition fills the canvas with opaque black.
+	End Rem
+	Method GetOpaqueBackground:Int()
+		Return opaqueBackground
+	End Method
+
+	Private
+	Method SelectGlowBlend()
+		If opaqueBackground Then
+			SetBlend(LIGHTBLEND)
+		Else
+			SetBlend(transparentBlend)
+		End If
+	End Method
+
+	Public
+
+	Rem
+	bbdoc: Validates bloom effects on the prepared targets without changing pixels or caller state.
+	about: Call after Prepare. Throws when the selected backend cannot perform extraction, blur or additive composition for this format.
+	End Rem
+	Method ValidateSupport()
+		Local scope:SLayerDrawingScope = drawingState.Open()
+		Try
+			SetBlend(SOLIDBLEND)
+			CheckScaledBlurTarget(buffers.Image(0), bright)
+			CheckScaledBlurTarget(buffers.Image(1), blurSupport)
+			SelectGlowBlend()
+			CheckScaledBlurTarget(buffers.Image(2), gain)
+		Finally
+			scope.Close()
+		End Try
+	End Method
 
 	Rem
 	bbdoc: Rebuilds bloom and returns the cached borrowed result.
@@ -137,9 +155,18 @@ Type TMax2DBloom
 	End Rem
 	Method Update:TRenderImage(source:TRenderImage)
 		Local destination:TRenderImage = buffers.Image(2)
-		If Not source Then Throw "Max2D Effects: bloom source is null"
-		If source = destination Then Throw "Max2D Effects: bloom cannot sample its cached result"
-		If source.width <> width Or source.height <> height Then Throw "Max2D Effects: bloom source dimensions must match prepared buffers"
+		If Not source Then
+			Throw "Max2D Effects: bloom source is null"
+		End If
+
+		If source = destination Then
+			Throw "Max2D Effects: bloom cannot sample its cached result"
+		End If
+
+		If source.width <> width Or source.height <> height Then
+			Throw "Max2D Effects: bloom source dimensions must match prepared buffers"
+		End If
+
 		CheckRadius(width, height, smallestWidth, smallestHeight)
 		Local scope:SLayerDrawingScope = drawingState.Open()
 		Try
@@ -164,31 +191,35 @@ Type TMax2DBloom
 			Try
 				SetBlend(SOLIDBLEND)
 				If opaqueBackground Then
-				 SetColor(0, 0, 0)
-				 DrawRect(0, 0, width, height)
-				 SetColor(255, 255, 255)
-				 SetBlend(ALPHABLEND)
+					SetColor(0, 0, 0)
+					DrawRect(0, 0, width, height)
+					SetColor(255, 255, 255)
+					SetBlend(ALPHABLEND)
 				End If
+
 				DrawImage(source, source.handle_x, source.handle_y)
 				SelectGlowBlend()
 				Local glow:TRenderImage = buffers.Image(1)
 				Local strength:Float = gain.GetExposure()
 				Try
-				 If Not opaqueBackground Then
-				  SetAlpha(Min(strength,1.0:Float))
-				  gain.SetExposure(Max(strength,1.0:Float))
-				 End If
-				 DrawImageEffect(glow, gain, glow.handle_x, glow.handle_y)
+					If Not opaqueBackground Then
+						SetAlpha(Min(strength, 1.0:Float))
+						gain.SetExposure(Max(strength, 1.0:Float))
+					End If
+
+					DrawImageEffect(glow, gain, glow.handle_x, glow.handle_y)
 				Finally
-				 gain.SetExposure(strength)
+					gain.SetExposure(strength)
 				End Try
 			Finally
 				destinationScope.Close()
 			End Try
+
 			valid = True
 		Finally
 			scope.Close()
 		End Try
+
 		Return destination
 	End Method
 
@@ -199,7 +230,10 @@ Type TMax2DBloom
 	End Rem
 	Method Result:TRenderImage()
 		Local image:TRenderImage = buffers.Image(2)
-		If Not valid Then Throw "Max2D Effects: bloom result requires a successful Update"
+		If Not valid Then
+			Throw "Max2D Effects: bloom result requires a successful Update"
+		End If
+
 		Return image
 	End Method
 
@@ -216,7 +250,9 @@ Type TMax2DBloom
 	Private
 	Field blurSupport:TMax2DBlurEffect = CreateBlurEffect()
 	Method CheckRadius(w:Int, h:Int, sw:Int, sh:Int)
-		If blur.GetRadius()*Float(sw)/w > 4 Or blur.GetRadius()*Float(sh)/h > 4 Then Throw "Max2D Effects: bloom radius requires more reduction levels"
+		If blur.GetRadius() * Float(sw) / w > 4 Or blur.GetRadius() * Float(sh) / h > 4 Then
+			Throw "Max2D Effects: bloom radius requires more reduction levels"
+		End If
 	End Method
 End Type
 

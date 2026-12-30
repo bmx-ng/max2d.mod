@@ -11,6 +11,11 @@ Import Max2D.Core
 Import SDL3.SDL3Graphics
 Import "glue.c"
 
+' Device-local overlay caches are released before destruction of the SDL device.
+Interface ISDLGPUOverlayResource
+	Method ReleaseOverlay()
+End Interface
+
 Rem
 bbdoc: Native SDL3 GPU texture storage owned by a Max2D context.
 End Rem
@@ -32,6 +37,27 @@ Type TSDLGPUImageFrame Extends TImageFrame
 End Type
 
 Rem
+bbdoc: Per-context counters shared with retained shape producers.
+End Rem
+Type TSDLGPUGeometryCounters Extends TMax2DShapeCounters
+End Type
+
+Rem
+bbdoc: Per-context Vulkan submission statistics. Other SDL GPU drivers report zeros.
+about: Tracked counts are conservative upper bounds. The GPU may have finished work before we retire its fence.
+End Rem
+Type TSDLGPUSubmissionStats
+	Rem
+	bbdoc: Current asynchronous submission limit, outstanding tracked fences and highest tracked count since setting the limit.
+	End Rem
+	Field submissionLimit:Int, tracked:Int, peakTracked:Int
+	Rem
+	bbdoc: Lifetime asynchronous submissions, queue checkpoint waits and nanoseconds spent in those waits. Synchronous readbacks are excluded.
+	End Rem
+	Field submissions:Long, checkpoints:Long, checkpointNS:Long
+End Type
+
+Rem
 bbdoc: Max2D rendering context implemented with SDL3 GPU.
 End Rem
 Type TSDLGPUMax2DContext Extends TMax2DContext
@@ -49,6 +75,120 @@ Type TSDLGPUMax2DContext Extends TMax2DContext
 	bbdoc: Opaque backend resource handle; managed by the owning graphics context.
 	End Rem
 	Field native:Byte Ptr
+	Field overlayResources:ISDLGPUOverlayResource[]
+	Field compactShapes:Int = True
+	Field geometryCounters:TSDLGPUGeometryCounters = New TSDLGPUGeometryCounters
+	Internal
+	Field compactSupported:Int
+	Field retainedGeometry:Int
+	Public
+
+	Method RendererCapabilities:TMax2DRendererCapabilities() Override
+		Local caps:TMax2DRendererCapabilities=Super.RendererCapabilities()
+		caps.backend="sdlgpu"
+		caps.driver=String.FromUTF8String(m2d_gpu_name(native))
+		Local v:Int[9]
+		m2d_gpu_features(native,v)
+		Local shapes:Int=v[0] And compactSupported
+		caps.Define(EMax2DFeature.CompactQuads,compactSupported,compactQuads)
+		caps.Define(EMax2DFeature.RetainedText,compactSupported,compactQuads And textGeometry<>Null)
+		caps.Define(EMax2DFeature.GPUExpansion,compactSupported,compactQuads)
+		caps.Define(EMax2DFeature.RoundedQuads,shapes,compactQuads And SupportsRoundedQuads())
+		caps.Define(EMax2DFeature.SolidBatching,True,v[1])
+		caps.Define(EMax2DFeature.ClipBatching,True,v[2])
+		caps.Define(EMax2DFeature.InstanceClipping,v[3] And compactSupported,v[4] And compactQuads)
+		caps.Define(EMax2DFeature.MultiTexture,v[5] And compactSupported,v[6] And compactQuads)
+		If caps.Supports(EMax2DFeature.MultiTexture) Then caps.maxTextures=8
+		caps.Define(EMax2DFeature.RetainedGeometry,v[0],v[7])
+		caps.Define(EMax2DFeature.AdaptiveGeometry,v[0],v[8])
+		caps.Define(EMax2DFeature.RetainedShapes,shapes,CanRetainShapes())
+		Return caps
+	End Method
+
+	Method NativeRenderStats:TMax2DRenderStats() Override
+		Local v:Long[26]
+		m2d_gpu_batch_stats(native,v)
+		Local result:TSDLGPUBatchStats = New TSDLGPUBatchStats
+		result.drawCalls = v[0]
+		result.mergedRecords = v[1]
+		result.textureSwitches = v[2]
+		result.targetSwitches = v[3]
+		result.geometryUploads = v[4]
+		result.geometryBytes = v[5]
+		result.targetBreaks = v[6]
+		result.textureBreaks = v[7]
+		result.blendBreaks = v[8]
+		result.clipBreaks = v[9]
+		result.transformBreaks = v[10]
+		result.geometryBreaks = v[11]
+		result.effectBreaks = v[12]
+		result.mipmapBreaks = v[13]
+		result.flushBreaks = v[14]
+		result.samplerBinds = v[15]
+		result.scissorSets = v[16]
+		result.clipBytes = v[17]
+		result.clipDraws = v[18]
+		result.multiDraws = v[19]
+		result.textureSlots = v[20]
+		result.reusedBytes = v[21]
+		result.skippedUploads = v[22]
+		result.geometryBypasses = v[23]
+		result.mirrorBytes = v[24]
+		result.gpuBytes = Max(Long(0),v[25])
+		If v[25]>=0 Then result.Provide(EMax2DMetric.VertexBuffers)
+		geometryCounters.Report(result)
+		result.Provide(EMax2DMetric.Draws)
+		result.Provide(EMax2DMetric.Geometry)
+		result.Provide(EMax2DMetric.Switches)
+		result.Provide(EMax2DMetric.Bindings)
+		result.Provide(EMax2DMetric.Scissors)
+		result.Provide(EMax2DMetric.Batching)
+		result.Provide(EMax2DMetric.Clips)
+		result.Provide(EMax2DMetric.Textures)
+		result.Provide(EMax2DMetric.Retention)
+		Return result
+	End Method
+
+	Method RetainedShapeCounters:TMax2DShapeCounters() Override
+		If CanRetainShapes() Then Return geometryCounters
+		Return Null
+	End Method
+
+	Method CanRetainShapes:Int()
+		Return retainedGeometry And compactShapes And compactQuads And Not closed And m2d_gpu_shape_support(native)
+	End Method
+
+	Method SupportsRoundedQuads:Int() Override
+		Return compactShapes And m2d_gpu_shape_support(native)
+	End Method
+
+	Rem
+	bbdoc: Bound asynchronous Max2D and overlay submissions on this Vulkan device.
+	param: limit Maximum tracked command buffers from 1 to 128. New Vulkan contexts default to 32.
+	about: Lowering the limit may wait for earlier work. Applies to automatic Vulkan selection too.
+	End Rem
+	Method SetVulkanSubmissionLimit(limit:Int)
+		CheckOpen()
+		Require(m2d_gpu_limit(native,limit))
+	End Method
+
+	Rem
+	bbdoc: Inspect backpressure without flushing or waiting for the GPU.
+	returns: A snapshot of the current queue and lifetime counters.
+	End Rem
+	Method SubmissionStats:TSDLGPUSubmissionStats()
+		CheckOpen()
+		Local counters:Long[6]
+		m2d_gpu_queue_stats(native,counters)
+		Local result:TSDLGPUSubmissionStats=New TSDLGPUSubmissionStats
+		result.submissionLimit=Int(counters[0])
+		result.tracked=Int(counters[1])
+		result.peakTracked=Int(counters[2])
+		result.submissions=counters[3]
+		result.checkpoints=counters[4]
+		result.checkpointNS=counters[5]
+		Return result
+	End Method
 
 	Rem
 	bbdoc: Returns the borrowed SDL_GPUDevice used by this context.
@@ -133,11 +273,42 @@ Type TSDLGPUMax2DContext Extends TMax2DContext
 	End Method
 
 	Rem
+	bbdoc: The active scissor in physical target pixels, including letterboxing.
+	End Rem
+	Method TargetOverlayClip(x:Int Var,y:Int Var,w:Int Var,h:Int Var)
+		CheckOpen()
+		m2d_gpu_target_clip(native,x,y,w,h)
+	End Method
+
+	Rem
+	bbdoc: Single-sample colour format of the currently selected window or render image.
+	End Rem
+	Method TargetOverlayFormat:Int()
+		CheckOpen()
+		Return m2d_gpu_target_format(native,NativeFrame(target))
+	End Method
+
+	Rem
+	bbdoc: Like RenderWindowOverlay, on the current target with its physical scissor applied.
+	about: The draw callback must preserve the scissor. Empty clips skip both callbacks.
+	End Rem
+	Method RenderTargetOverlay(prepare:Byte Ptr,draw:Byte Ptr,data:Byte Ptr)
+		CheckOpen()
+		If TMax2DGraphics.Current().context<>Self Then Throw "Max2D SDL GPU: overlay context is not current"
+		Flush()
+		Require(m2d_gpu_target_overlay(native,NativeFrame(target),prepare,draw,data))
+	End Method
+
+	Rem
 	bbdoc: Throws the backend's error when a native operation fails.
 	param: Nonzero for native-operation success; zero triggers an exception.
 	End Rem
 	Method Require(ok:Int)
-		If Not ok Then Throw "Max2D SDL GPU: "+SDL_GetError()
+		If ok Then Return
+		Local message:String="Max2D SDL GPU: "+SDL_GetError()
+		Local code:String=message.ToLower()
+		If code.Contains("device_lost") Or code.Contains("device lost") Or code.Contains("device_removed") Or code.Contains("device removed") Or code.Contains("device_reset") Then DeviceLost(message)
+		Throw message
 	End Method
 
 	Rem
@@ -160,7 +331,12 @@ Type TSDLGPUMax2DContext Extends TMax2DContext
 	End Rem
 	Method Close() Override
 		If closed Then Return
+		If deviceLoss Then m2d_gpu_abandon(native)
 		Flush()
+		For Local resource:ISDLGPUOverlayResource=EachIn overlayResources
+			resource.ReleaseOverlay()
+		Next
+		overlayResources=Null
 		target=Null
 		While Not frames.IsEmpty()
 			TImageFrame(frames.RemoveFirst()).Dispose()
@@ -295,8 +471,13 @@ Type TSDLGPUMax2DContext Extends TMax2DContext
 	param: Presentation synchronization setting; negative uses the backend default.
 	End Rem
 	Method Present:Int(sync:Int) Override
-		Require(m2d_gpu_present(native,sync))
+		If Not m2d_gpu_present(native,sync) Then DeviceLost("Max2D SDL GPU: "+SDL_GetError())
 		Return True
+	End Method
+
+	Method FlushOffscreen() Override
+		Flush()
+		If Not deviceLoss And Not m2d_gpu_flush_offscreen(native) Then DeviceLost("Max2D SDL GPU: "+SDL_GetError())
 	End Method
 
 	Rem
@@ -580,6 +761,9 @@ Rem
 bbdoc: Graphics driver for the SDL3 GPU Max2D backend.
 End Rem
 Type TSDLGPUMax2DDriver Extends TMax2DDriver
+	Internal
+	Field preference:Int
+	Public
 
 	Rem
 	bbdoc: Returns display modes reported by the underlying graphics driver.
@@ -599,13 +783,14 @@ Type TSDLGPUMax2DDriver Extends TMax2DDriver
 		If Not graphics Then Return Null
 		Local context:TSDLGPUMax2DContext=New TSDLGPUMax2DContext
 		context.graphics=graphics
-		context.native=m2d_gpu_open_attached(graphics._context.window.windowPtr,SDLAttachGPUClaim)
+		context.native=m2d_gpu_open_attached(graphics._context.window.windowPtr,preference,SDLAttachGPUClaim)
 		If Not context.native Then
 			Local message:String=SDL_GetError()
 			graphics.Close()
 			Throw "Max2D SDL GPU: "+message
 		End If
 		context.compactQuads=m2d_gpu_compact_support(context.native)<>0
+		context.compactSupported=context.compactQuads
 		context.windowView.Reset(graphics._context.width,graphics._context.height)
 		context.view=context.windowView
 		Local canvas:TMax2DGraphics=New TMax2DGraphics
@@ -629,15 +814,22 @@ Type TSDLGPUMax2DDriver Extends TMax2DDriver
 		If flags & SDL_GRAPHICS_GL Then Throw "Max2D SDL GPU: OpenGL flags are unsupported"
 		Local graphics:TSDLGraphics=SDLGraphicsDriver().CreateGraphics(width,height,depth,hertz,flags|SDL_GRAPHICS_GPU,x,y)
 		If Not graphics Then Return Null
+		Try
+			Return ReopenContext(graphics)
+		Catch error:Object
+			graphics.Close()
+			Throw error
+		End Try
+	End Method
+
+	Method ReopenContext:TMax2DContext(host:TGraphics) Override
+		Local graphics:TSDLGraphics=TSDLGraphics(host)
 		Local context:TSDLGPUMax2DContext=New TSDLGPUMax2DContext
 		context.graphics=graphics
-		context.native=m2d_gpu_open(graphics._context.window.windowPtr)
-		If Not context.native Then
-			Local message:String=SDL_GetError()
-			graphics.Close()
-			Throw "Max2D SDL GPU: "+message
-		End If
+		context.native=m2d_gpu_open(graphics._context.window.windowPtr,preference)
+		If Not context.native Then Throw "Max2D SDL GPU: "+SDL_GetError()
 		context.compactQuads=m2d_gpu_compact_support(context.native)<>0
+		context.compactSupported=context.compactQuads
 		Return context
 	End Method
 
@@ -645,6 +837,9 @@ Type TSDLGPUMax2DDriver Extends TMax2DDriver
 	bbdoc: Returns the renderer's descriptive name.
 	End Rem
 	Method ToString:String() Override
+		If preference=3 Then Return "Max2D SDL3 Metal"
+		If preference=2 Then Return "Max2D SDL3 hardware Vulkan"
+		If preference=1 Then Return "Max2D SDL3 Vulkan"
 		Return "Max2D SDL3 GPU"
 	End Method
 
@@ -670,12 +865,96 @@ Function SDLGPUMax2DDriver:TSDLGPUMax2DDriver()
 End Function
 
 Rem
+bbdoc: Requests native Vulkan through SDL GPU for both created and attached windows.
+param: hardwareOnly Require an accelerated Vulkan device, excluding CPU implementations.
+returns: The shared Vulkan driver. Context creation fails if Vulkan is unavailable.
+about: Pass to SetGraphicsDriver before creating a window. Other SDL GPU drivers keep automatic device selection.
+End Rem
+Function SDLVulkanMax2DDriver:TSDLGPUMax2DDriver(hardwareOnly:Int=False)
+	Global driver:TSDLGPUMax2DDriver=New TSDLGPUMax2DDriver
+	Global accelerated:TSDLGPUMax2DDriver=New TSDLGPUMax2DDriver
+	If hardwareOnly Then
+		accelerated.preference=2
+		Return accelerated
+	End If
+	driver.preference=1
+	Return driver
+End Function
+
+Rem
+bbdoc: Requests native Metal through SDL GPU.
+returns: The shared Metal driver. Context creation fails if Metal is unavailable.
+End Rem
+Function SDLMetalMax2DDriver:TSDLGPUMax2DDriver()
+	Global driver:TSDLGPUMax2DDriver=New TSDLGPUMax2DDriver
+	driver.preference=3
+	Return driver
+End Function
+
+Rem
 bbdoc: Returns the active native SDL GPU driver name, such as metal, vulkan or direct3d12.
 End Rem
 Function SDLGPUMax2DDriverName:String()
 	Local context:TSDLGPUMax2DContext=TSDLGPUMax2DContext(TMax2DGraphics.Current().context)
 	If Not context Then Throw "Max2D: current context is not SDL3 GPU"
 	Return String.FromUTF8String(m2d_gpu_name(context.native))
+End Function
+
+Rem
+bbdoc: Enables Metal and Vulkan shader clipping for compatible compact instances with different scissors.
+about: Requires clip batching. Changing this setting drains queued draws.
+End Rem
+Function SetSDLGPUMax2DInstanceClipping(enabled:Int)
+	Local context:TSDLGPUMax2DContext=TSDLGPUMax2DContext(TMax2DGraphics.Current().context)
+	If Not context Then Throw "Max2D: current context is not SDL3 GPU"
+	context.Flush()
+	context.Require(m2d_gpu_instance_clips(context.native,enabled<>0))
+End Function
+
+Rem
+bbdoc: Enables Metal and Vulkan batching of up to eight texture and sampler pairs per compact draw.
+about: Enabled by default. Drains pending draws before changing the setting.
+End Rem
+Function SetSDLGPUMax2DMultiTexture(enabled:Int)
+	Local context:TSDLGPUMax2DContext=TSDLGPUMax2DContext(TMax2DGraphics.Current().context)
+	If Not context Then Throw "Max2D: current context is not SDL3 GPU"
+	context.Flush()
+	context.Require(m2d_gpu_multi_texture(context.native,enabled<>0))
+End Function
+
+Rem
+bbdoc: Reuses unchanged ranges of the previous Metal or Vulkan geometry stream. Drains queued draws.
+about: Set adaptive to True to temporarily bypass unproductive caching. MaxUI windows enable this by default.
+End Rem
+Function SetSDLGPUMax2DRetainedGeometry(enabled:Int,adaptive:Int=False)
+	Local context:TSDLGPUMax2DContext=TSDLGPUMax2DContext(TMax2DGraphics.Current().context)
+	If Not context Then Throw "Max2D: current context is not SDL3 GPU"
+	context.Flush()
+	context.Require(m2d_gpu_retain_geometry(context.native,enabled<>0,adaptive<>0))
+	context.geometryCounters.adaptive = enabled And adaptive
+	context.retainedGeometry = enabled And context.RendererCapabilities().Enabled(EMax2DFeature.RetainedGeometry)
+End Function
+
+Rem
+bbdoc: Shares safe scissors and skips redundant scissor commands on the current SDL GPU context.
+about: Enabled by default. Drains pending draws before changing the setting.
+End Rem
+Function SetSDLGPUMax2DClipBatching(enabled:Int)
+	Local context:TSDLGPUMax2DContext=TSDLGPUMax2DContext(TMax2DGraphics.Current().context)
+	If Not context Then Throw "Max2D: current context is not SDL3 GPU"
+	context.Flush()
+	context.Require(m2d_gpu_clip_batching(context.native,enabled<>0))
+End Function
+
+Rem
+bbdoc: Allows solid geometry to sample opaque white from adjacent coverage textures.
+about: Enabled by default. Drains queued draws before changing the current SDL GPU context.
+End Rem
+Function SetSDLGPUMax2DSolidBatching(enabled:Int)
+	Local context:TSDLGPUMax2DContext=TSDLGPUMax2DContext(TMax2DGraphics.Current().context)
+	If Not context Then Throw "Max2D: current context is not SDL3 GPU"
+	context.Flush()
+	context.Require(m2d_gpu_solid_batching(context.native,enabled<>0))
 End Function
 
 Rem
@@ -688,27 +967,60 @@ Function SetSDLGPUMax2DCompactSprites(enabled:Int)
 	If Not context Then Throw "Max2D: current context is not SDL3 GPU"
 	context.Flush()
 	If enabled Then context.Require(m2d_gpu_compact_support(context.native))
+	If enabled Then context.compactSupported=True
 	context.compactQuads=enabled<>0
 End Function
 
+Rem
+bbdoc: SDL GPU Max2D commands recorded after compatible draws are merged.
+about: Switches compare consecutive draws within a presentation, using the primary texture and destination. Each batch break has one cause. Geometry bytes include alignment padding.
+End Rem
+Type TSDLGPUBatchStats Extends TMax2DRenderStats
+End Type
+
+Rem
+bbdoc: Reads cumulative native counters or the difference from an earlier snapshot of this context.
+about: Does not flush pending geometry or wait for the GPU. Returns Null for other drivers.
+End Rem
+Function CaptureSDLGPUBatchStats:TSDLGPUBatchStats(previous:TSDLGPUBatchStats=Null)
+	Local context:TSDLGPUMax2DContext = TSDLGPUMax2DContext(TMax2DGraphics.Current().context)
+	If Not context Or context.closed Then Return Null
+	Return TSDLGPUBatchStats(context.CaptureRenderStats(previous))
+End Function
+
 Extern "C"
+	Function m2d_gpu_shape_support:Int(context:Byte Ptr)
+	Function m2d_gpu_instance_clips:Int(context:Byte Ptr,enabled:Int)
+	Function m2d_gpu_multi_texture:Int(context:Byte Ptr,enabled:Int)
+	Function m2d_gpu_retain_geometry:Int(context:Byte Ptr,enabled:Int,adaptive:Int)
+	Function m2d_gpu_clip_batching:Int(context:Byte Ptr,enabled:Int)
+	Function m2d_gpu_solid_batching:Int(context:Byte Ptr,enabled:Int)
+	Function m2d_gpu_features(context:Byte Ptr,values:Int Ptr)
+	Function m2d_gpu_batch_stats(context:Byte Ptr,values:Long Ptr)
 	Function m2d_gpu_hdr_support:Int(context:Byte Ptr)
 	Function m2d_gpu_set_hdr:Int(context:Byte Ptr,enabled:Int)
 	Function m2d_gpu_hdr:Int(context:Byte Ptr)
 	Function m2d_gpu_hdr_headroom:Float(context:Byte Ptr)
 	Function m2d_gpu_sdr_white:Float(context:Byte Ptr)
 	Function m2d_gpu_blend:Int(context:Byte Ptr,blend:Int)
+	Function m2d_gpu_limit:Int(context:Byte Ptr,limit:Int)
+	Function m2d_gpu_queue_stats(context:Byte Ptr,values:Long Ptr)
 	Function m2d_gpu_device:Byte Ptr(context:Byte Ptr)
 	Function m2d_gpu_window_format:Int(context:Byte Ptr)
+	Function m2d_gpu_target_clip(context:Byte Ptr,x:Int Var,y:Int Var,w:Int Var,h:Int Var)
+	Function m2d_gpu_target_format:Int(context:Byte Ptr,target:Byte Ptr)
+	Function m2d_gpu_target_overlay:Int(context:Byte Ptr,target:Byte Ptr,prepare:Byte Ptr,draw:Byte Ptr,data:Byte Ptr)
 	Function m2d_gpu_window_overlay:Int(context:Byte Ptr,prepare:Byte Ptr,draw:Byte Ptr,data:Byte Ptr)
-	Function m2d_gpu_open:Byte Ptr(window:Byte Ptr)
-	Function m2d_gpu_open_attached:Byte Ptr(window:Byte Ptr,claim:Int(device:Byte Ptr,window:Byte Ptr))
+	Function m2d_gpu_open:Byte Ptr(window:Byte Ptr,preference:Int)
+	Function m2d_gpu_open_attached:Byte Ptr(window:Byte Ptr,preference:Int,claim:Int(device:Byte Ptr,window:Byte Ptr))
+	Function m2d_gpu_abandon(context:Byte Ptr)
 	Function m2d_gpu_close(context:Byte Ptr)
 	Function m2d_gpu_name:Byte Ptr(context:Byte Ptr)
 	Function m2d_gpu_output:Int(context:Byte Ptr,width:Int Ptr,height:Int Ptr)
 	Function m2d_gpu_set_record_timing(context:Byte Ptr,enabled:Int)
 	Function m2d_gpu_record_ns:ULong(context:Byte Ptr)
 	Function m2d_gpu_draw_counts(context:Byte Ptr,issued:ULong Ptr,merged:ULong Ptr)
+	Function m2d_gpu_flush_offscreen:Int(context:Byte Ptr)
 	Function m2d_gpu_present:Int(context:Byte Ptr,sync:Int)
 	Function m2d_gpu_create:Byte Ptr(context:Byte Ptr,width:Int,height:Int,flags:Int,target:Int,kind:Int,levels:Int)
 	Function m2d_gpu_target_support:Int(context:Byte Ptr,kind:Int)

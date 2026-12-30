@@ -23,7 +23,10 @@ Type TMax2DSaturationEffect Extends TMax2DImageEffect
 	about: Previously queued draws retain the value they used. This updates a reusable description and allocates no graphics resource.
 	End Rem
 	Method SetAmount(value:Float)
-		If value < 0 Or IsNan(value) Or IsInf(value) Then Throw "Max2D Effects: saturation must be finite and nonnegative"
+		If value < 0 Or IsNan(value) Or IsInf(value) Then
+			Throw "Max2D Effects: saturation must be finite and nonnegative"
+		End If
+
 		amount = value
 	End Method
 
@@ -69,7 +72,10 @@ Type TMax2DColorizeEffect Extends TMax2DImageEffect
 	about: Invalid components leave the previous colour unchanged. Previously submitted draws retain their colour.
 	End Rem
 	Method SetColor(r:Int, g:Int, b:Int)
-		If r < 0 Or r > 255 Or g < 0 Or g > 255 Or b < 0 Or b > 255 Then Throw "Max2D Effects: colour components must be between zero and 255"
+		If r < 0 Or r > 255 Or g < 0 Or g > 255 Or b < 0 Or b > 255 Then
+			Throw "Max2D Effects: colour components must be between zero and 255"
+		End If
+
 		red = r
 		green = g
 		blue = b
@@ -121,7 +127,10 @@ Type TMax2DBlurEffect Extends TMax2DImageEffect
 	about: Four uses the full binomial kernel; smaller radii scale its sample spacing. Zero preserves the source. Values must be finite.
 	End Rem
 	Method SetRadius(value:Float)
-		If value < 0 Or value > 4 Or IsNan(value) Or IsInf(value) Then Throw "Max2D Effects: blur radius must be finite and between zero and four"
+		If value < 0 Or value > 4 Or IsNan(value) Or IsInf(value) Then
+			Throw "Max2D Effects: blur radius must be finite and between zero and four"
+		End If
+
 		radius = value
 	End Method
 
@@ -181,7 +190,10 @@ Type TMax2DOutlineEffect Extends TMax2DImageEffect
 	about: Previously submitted draws retain their radius. Fractional radii are not supported.
 	End Rem
 	Method SetRadius(value:Int)
-		If value < 0 Or value > 4 Then Throw "Max2D Effects: outline radius must be between zero and four"
+		If value < 0 Or value > 4 Then
+			Throw "Max2D Effects: outline radius must be between zero and four"
+		End If
+
 		radius = value
 	End Method
 
@@ -221,7 +233,10 @@ Type TMax2DBrightPassEffect Extends TMax2DImageEffect
 	about: Zero retains positive-luminance pixels; one removes normalized RGB highlights at or below white. Larger thresholds can be used with floating-point inputs. Previously submitted draws retain their threshold.
 	End Rem
 	Method SetThreshold(value:Float)
-		If value < 0 Or IsNan(value) Or IsInf(value) Then Throw "Max2D Effects: bright-pass threshold must be finite and nonnegative"
+		If value < 0 Or IsNan(value) Or IsInf(value) Then
+			Throw "Max2D Effects: bright-pass threshold must be finite and nonnegative"
+		End If
+
 		threshold = value
 	End Method
 
@@ -261,7 +276,10 @@ Type TMax2DToneMapEffect Extends TMax2DImageEffect
 	param: Finite nonnegative exposure multiplier; zero produces black.
 	End Rem
 	Method SetExposure(value:Float)
-		If value < 0 Or IsNan(value) Or IsInf(value) Then Throw "Max2D Effects: exposure must be finite and nonnegative"
+		If value < 0 Or IsNan(value) Or IsInf(value) Then
+			Throw "Max2D Effects: exposure must be finite and nonnegative"
+		End If
+
 		exposure = value
 	End Method
 
@@ -278,7 +296,10 @@ Type TMax2DToneMapEffect Extends TMax2DImageEffect
 	param: Power-curve gamma from 0.1 to 10.
 	End Rem
 	Method SetGamma(value:Float)
-		If value < 0.1 Or value > 10 Or IsNan(value) Or IsInf(value) Then Throw "Max2D Effects: gamma must be finite and between 0.1 and 10"
+		If value < 0.1 Or value > 10 Or IsNan(value) Or IsInf(value) Then
+			Throw "Max2D Effects: gamma must be finite and between 0.1 and 10"
+		End If
+
 		gamma = value
 	End Method
 
@@ -359,13 +380,16 @@ Private
 Global imageEffectBackends:TList = New TList
 
 Function ImageEffectBackend:TMax2DImageEffectBackend(canvas:TMax2DGraphics, effect:TMax2DImageEffect)
-	Local link:TLink=imageEffectBackends.FirstLink()
+	Local link:TLink = imageEffectBackends.FirstLink()
 	While link
-		Local backend:TMax2DImageEffectBackend=TMax2DImageEffectBackend(link.Value())
+		Local backend:TMax2DImageEffectBackend = TMax2DImageEffectBackend(link.Value())
 		' Advance before invoking the provider, matching list enumeration order.
-		link=link.NextLink()
-		If backend.Handles(canvas.context, effect) Then Return backend
+		link = link.NextLink()
+		If backend.Handles(canvas.context, effect) Then
+			Return backend
+		End If
 	Wend
+
 	Return Null
 End Function
 
@@ -377,7 +401,10 @@ param: Provider instance retained for the lifetime of the application.
 about: Intended for backend module initialization on the rendering thread.
 End Rem
 Function RegisterMax2DImageEffectBackend(backend:TMax2DImageEffectBackend)
-	If Not backend Then Throw "Max2D Effects: backend is null"
+	If Not backend Then
+		Throw "Max2D Effects: backend is null"
+	End If
+
 	imageEffectBackends.AddLast(backend)
 End Function
 
@@ -388,10 +415,16 @@ returns: True when the requested operation is supported by the current provider 
 about: Call after Graphics. Returns False if no provider is imported. This checks the effect and drawing state, not a source image, secondary texture binding or buffer layout; drawing still validates those inputs. A successful query may compile and cache a shader and pipeline; warm it before timing. Query again after changing context, target format, blend mode or compact-sprite mode.
 End Rem
 Function Max2DSupportsImageEffect:Int(effect:TMax2DImageEffect)
-	If Not effect Then Return False
+	If Not effect Then
+		Return False
+	End If
+
 	Local canvas:TMax2DGraphics = TMax2DGraphics.Current()
 	Local backend:TMax2DImageEffectBackend = ImageEffectBackend(canvas, effect)
-	If Not backend Then Return False
+	If Not backend Then
+		Return False
+	End If
+
 	Return backend.Supports(canvas, effect)
 End Function
 
@@ -405,12 +438,24 @@ param: Zero-based image frame.
 about: Each call ends the previous batch and submits one effect image. It needs no intermediate image or readback. Parameters are captured for that draw; later edits do not change queued work. Use an explicit render-image layer to process a whole group in one call. No ambient effect remains selected afterwards. Unsupported effects throw before drawing.
 End Rem
 Function DrawImageEffect(image:TImage, effect:TMax2DImageEffect, x:Float, y:Float, frame:Int = 0)
-	If Not image Or Not effect Then Throw "Max2D Effects: image and effect are required"
+	If Not image Or Not effect Then
+		Throw "Max2D Effects: image and effect are required"
+	End If
+
 	Local canvas:TMax2DGraphics = TMax2DGraphics.Current()
-	If image = canvas.renderImage Then Throw "Max2D Effects: an effect cannot sample the current target"
+	If image = canvas.renderImage Then
+		Throw "Max2D Effects: an effect cannot sample the current target"
+	End If
+
 	Local backend:TMax2DImageEffectBackend = ImageEffectBackend(canvas, effect)
-	If Not backend Then Throw "Max2D Effects: no backend supports this image effect"
-	If Not backend.Supports(canvas, effect) Then Throw "Max2D Effects: image effect unsupported for this drawing state"
+	If Not backend Then
+		Throw "Max2D Effects: no backend supports this image effect"
+	End If
+
+	If Not backend.Supports(canvas, effect) Then
+		Throw "Max2D Effects: image effect unsupported for this drawing state"
+	End If
+
 	backend.Draw(canvas, image, effect, x, y, frame)
 End Function
 
@@ -423,13 +468,31 @@ param: Zero-based image frame shared by all copies.
 about: Uses the normal image handle and current drawing state. The SDL GPU, OpenGL, native D3D9 and native D3D11 providers capture parameters once and batch copies up to the existing sprite-buffer capacity. It ends the preceding batch and flushes before returning, leaving no ambient effect. Empty positions are a no-op; an odd length throws before drawing. Allocate and update the positions array outside the draw call to avoid per-frame allocation. Providers without batch acceleration may submit each copy separately.
 End Rem
 Function DrawImageEffectBatch(image:TImage, effect:TMax2DImageEffect, positions:Float[], frame:Int = 0)
-	If Not image Or Not effect Then Throw "Max2D Effects: image and effect are required"
-	If positions.Length Mod 2 Then Throw "Max2D Effects: positions must contain x,y pairs"
-	If Not positions.Length Then Return
+	If Not image Or Not effect Then
+		Throw "Max2D Effects: image and effect are required"
+	End If
+
+	If positions.Length Mod 2 Then
+		Throw "Max2D Effects: positions must contain x,y pairs"
+	End If
+
+	If Not positions.Length Then
+		Return
+	End If
+
 	Local canvas:TMax2DGraphics = TMax2DGraphics.Current()
-	If image = canvas.renderImage Then Throw "Max2D Effects: an effect cannot sample the current target"
+	If image = canvas.renderImage Then
+		Throw "Max2D Effects: an effect cannot sample the current target"
+	End If
+
 	Local backend:TMax2DImageEffectBackend = ImageEffectBackend(canvas, effect)
-	If Not backend Then Throw "Max2D Effects: no backend supports this image effect"
-	If Not backend.Supports(canvas, effect) Then Throw "Max2D Effects: image effect unsupported for this drawing state"
+	If Not backend Then
+		Throw "Max2D Effects: no backend supports this image effect"
+	End If
+
+	If Not backend.Supports(canvas, effect) Then
+		Throw "Max2D Effects: image effect unsupported for this drawing state"
+	End If
+
 	backend.DrawBatch(canvas, image, effect, positions, frame)
 End Function

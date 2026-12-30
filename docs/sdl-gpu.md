@@ -150,10 +150,35 @@ reusable buffers with SDL's resource cycling. Consecutive draws to one target
 share a render pass. A texture update submits preceding draws before changing
 its pixels, preserving dynamic-image ordering.
 
-Window drawing uses a persistent RGBA8 backbuffer, blitted to the swapchain at
-`Flip`. This supports existing window readback semantics, at the cost of one
-extra full-window texture and a presentation blit. Resizing allocates a new
-backbuffer; redraw its contents as usual.
+Max2D keeps a readable window backbuffer. In SDR it uses RGBA8. At
+`Flip`, SDL blits the window contents to the swapchain. Resizing allocates a
+new backbuffer, so redraw the window as usual.
+
+### Direct presentation of retained images
+
+Metal and Vulkan can skip the draw into the window backbuffer when the last
+draw covers the window with a matching, opaque render image. This is automatic
+for eligible MaxUI retained frames. The final swapchain blit still runs.
+
+For a custom canvas, start the render image with a full opaque clear. Use a
+single-level, nearest-sampled RGBA8 image sized to the window in physical
+pixels. Return to the window and draw the whole image with `SOLIDBLEND`,
+white tint and full opacity, without effects. Max2D keeps the ordinary
+composite if opacity is uncertain, the image is scaled or clipped, the
+window uses HDR, or another draw follows in the same batch.
+
+`GrabPixmap` reads the window before and after `Flip`. Drawing an overlay,
+changing the render image or releasing it preserves the window contents.
+Max2D can copy the pixels back to window storage when those contents need
+to change independently. This optimisation saves drawing and bandwidth.
+It keeps the normal window storage allocated for those cases.
+
+To compare the paths, set `MAX2D_DISABLE_DIRECT_PRESENT=1` before opening
+the window. With `MAX2D_TRACE_PRESENT=1`, a `DIRECT_PRESENT` line before
+`PRESENT_NS` identifies frames using the render image as the presentation
+source.
+
+### Readback
 
 Readback submits pending work and waits on a GPU fence. Prefer keeping images on
 the GPU when a CPU copy is unnecessary. Image uploads and readbacks currently
@@ -161,6 +186,78 @@ allocate transfer buffers; pooling these is a later performance improvement.
 The bundled SDL Metal upload implementation ignores a padded upload stride, so
 this backend packs Metal upload rows tightly. D3D12 uploads use 256-byte row
 alignment. Readback uses each backend's supported transfer-row layout.
+
+### Vulkan render image copies
+
+Vulkan can use a texture transfer for a single unscaled, integer-aligned
+`DrawSubImageRect` between distinct RGBA8 render images. This helps when
+moving a retained region through a scratch image during scrolling. Use
+`SOLIDBLEND`, white tint, full opacity and nearest sampling. The destination
+rectangle must fit entirely inside the clip. Transfers run in draw order in
+the same command buffer as the surrounding drawing.
+
+Max2D keeps the shader path for operations that need sampling or conversion,
+including clipped edges, effects, mipmaps and drawing to the window. Images
+that may contain colour under zero alpha also use the shader path. Geometry
+draw counts exclude native texture transfers.
+
+For comparisons, set `MAX2D_DISABLE_VULKAN_COPIES=1` before opening the
+window to force the original draw path. To inspect where the CPU spends
+time in the SDL GPU backend, set `MAX2D_TRACE_PRESENT=1` before opening the
+window. SDL logs one `PRESENT_NS` record per Flip with these fields in order.
+
+| Field | Meaning |
+| --- | --- |
+| Flush | Time to encode and submit outstanding drawing |
+| Prepare | Presentation mode setup and command buffer acquisition, including queue throttling |
+| Acquire | Wait for a swapchain image |
+| Record | Encode the backbuffer blit when an image is available |
+| Submit | Submit the presentation command buffer |
+| Copies | Number of render image transfers since the preceding Flip |
+
+The first five fields are elapsed CPU nanoseconds. Driver waits can appear in
+acquisition or submission. Recording a blit does not measure its GPU execution
+time. Disable tracing for throughput tests because logging affects frame pacing.
+
+### Bounding Vulkan submissions
+
+Vulkan contexts track up to **32 asynchronous Max2D command buffers** by default.
+This covers texture uploads, target clears, drawing, presentation and native overlays
+such as ThorVG. It also applies when SDL selects Vulkan automatically. Metal and
+Direct3D 12 keep their existing submission paths.
+
+When a window is attached, SDL's Vulkan backend normally recycles completed buffers
+during presentation or a fence wait. An offscreen renderer can issue thousands of
+commands between presentations. Before acquiring another command buffer at the
+limit, Max2D waits on the fence covering the older half of the queue and releases
+those fences. The newer work can continue. Readback also retires earlier work.
+There is no need to insert a readback or a dummy flip to manage the queue.
+
+After opening a window you can tune the limit per context. New contexts,
+including replacements after device recovery, start with the default.
+
+```blitzmax
+Local gpu:TSDLGPUMax2DContext = TSDLGPUMax2DContext(TMax2DGraphics.Current().context)
+If gpu And gpu.SubmissionStats().submissionLimit Then
+    gpu.SetVulkanSubmissionLimit(16)
+    ' Draw normally, then inspect the counters without an extra GPU wait.
+    Local queue:TSDLGPUSubmissionStats = gpu.SubmissionStats()
+    Print queue.peakTracked + " peak tracked buffers"
+    Print queue.checkpoints + " checkpoints in " + queue.checkpointNS + " ns"
+End If
+```
+
+Values from 1 through 128 are supported. A lower value reduces outstanding
+resources and may increase waiting. A higher value permits larger bursts.
+Lowering the limit can block to retire excess work. The limit counts submissions,
+not bytes or presented frames. SDL's swapchain frames-in-flight setting is
+independent. Commands submitted directly on a borrowed device are outside this limit.
+
+`tracked` is the number of retained fences. Some may already be signalled.
+`peakTracked` covers the period since the last call to set the limit.
+`submissions`, `checkpoints` and `checkpointNS` are lifetime totals. The last two
+include time spent recycling resources at queue checkpoints. They exclude
+synchronous readbacks. Other SDL GPU drivers return zero for these counters.
 
 ## Shaders and validation
 
@@ -246,6 +343,8 @@ time or window presentation, and synthetic results are not whole-game speedups.
 `TSDLGPUMax2DContext.GetGPUDevice()` returns a borrowed SDL device handle for integrations such as ImGui. External resources must be released before closing graphics. `WindowOverlayFormat()` reports the intermediate window texture format; it need not match the swapchain format.
 
 `RenderWindowOverlay(prepare, draw, data)` flushes queued Max2D drawing, invokes a native preparation callback outside a render pass, then a native drawing callback inside a preserving window pass. Max2D ends and submits that pass. The callbacks must be C functions, must not throw or re-enter Max2D, and must not end or submit the supplied objects. The target uses physical pixels and one sample. Only the current context's window target is accepted; drawing to image targets is rejected. Subsequent Max2D drawing remains ordered after the overlay, and `Flip()` presents normally. Native overlay work is not included in Core drawing statistics.
+
+`TargetOverlayFormat()`, `TargetOverlayClip(x,y,w,h)` and `RenderTargetOverlay(prepare,draw,data)` apply to the selected window or render image. The reported clip is in physical pixels and includes the current viewport and presentation offsets. The preserving pass begins with this scissor set. Leave the scissor intact in the draw callback. An empty clip skips both callbacks. Automatic mipmaps on a changed image become dirty. The same callback lifetime and submission rules apply as for the window overlay. Context-bound caches may implement `ISDLGPUOverlayResource` and append themselves to `overlayResources` once. Their `ReleaseOverlay()` runs before the context destroys its device.
 
 Applications using Dear ImGui should normally use the higher-level `ImGui.ImGuiSDL3GPUMax2D` adapter rather than provide these callbacks themselves.
 

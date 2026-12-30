@@ -8,6 +8,7 @@ ModuleInfo "Version: 0.02"
 ModuleInfo "License: zlib/libpng"
 
 Import "blend.bmx"
+Import "cache_metrics.c"
 
 Import Text.Boundaries
 Import Text.Bidi
@@ -124,12 +125,15 @@ Const VIRTUAL_INTEGER:Int = 3
 
 Incbin "blitzfont.bin"
 
+Include "cache_metrics.bmx"
 Include "driver.bmx"
+Include "render_stats.bmx"
 Include "image.bmx"
 Include "atlas.bmx"
 Include "camera.bmx"
 Include "canvas.bmx"
 Include "textpaint.bmx"
+Include "text_geometry.bmx"
 Include "text.bmx"
 Include "textstyles.bmx"
 Include "textbidi.bmx"
@@ -140,3 +144,4 @@ Include "input.bmx"
 Include "collision.bmx"
 Include "api.bmx"
 Include "overloads.bmx"
+Include "viewport.bmx"

@@ -25,6 +25,9 @@ Rem
 bbdoc: Native Direct3D 11 texture storage owned by a Max2D context.
 End Rem
 Type TD3D11ImageFrame Extends TImageFrame
+	Internal
+	Field drawId:Long
+	Public
 
 	Rem
 	bbdoc: Opaque backend resource handle; managed by the owning graphics context.
@@ -56,6 +59,81 @@ Rem
 bbdoc: Max2D rendering context implemented with Direct3D 11.
 End Rem
 Type TD3D11Max2DContext Extends TMax2DContext
+	Internal
+	Field drawMetrics:Long[11]
+	Field geometryMode:Int=2
+	Field multiTexture:Int=True
+	Field textures:TImageFrame[8]
+	Field nativeTextures:Byte Ptr[8]
+	Field textureSlot:Int,textureStart:Int,textureCount:Int
+	Field clipBatching:Int=True
+	Field clipRecords:Short[]
+	Field savedClips:Int
+	Field nextDrawId:Long=1, lastSource:Long, lastTarget:Long
+	Field sourceChanges:Long, targetChanges:Long
+	Public
+
+	Private
+	Field shapeCounters:TMax2DShapeCounters=New TMax2DShapeCounters
+	Public
+
+	Method RetainedShapeCounters:TMax2DShapeCounters() Override
+		If compactQuads And mixSolidQuads And geometryMode Then
+			shapeCounters.adaptive=geometryMode=2
+			Return shapeCounters
+		End If
+		Return Null
+	End Method
+
+	Method RendererCapabilities:TMax2DRendererCapabilities() Override
+		Local caps:TMax2DRendererCapabilities=Super.RendererCapabilities()
+		caps.Define(EMax2DFeature.ClipBatching,compactQuads,clipBatching)
+		caps.Define(EMax2DFeature.InstanceClipping,compactQuads,clipBatching)
+		caps.Define(EMax2DFeature.MultiTexture,compactQuads,multiTexture And mixSolidQuads)
+		If compactQuads Then caps.maxTextures=8
+		caps.Define(EMax2DFeature.RetainedGeometry,True,geometryMode<>0)
+		caps.Define(EMax2DFeature.AdaptiveGeometry,True,geometryMode=2)
+		caps.backend="direct3d"
+		caps.driver="direct3d11"
+		caps.Define(EMax2DFeature.RetainedShapes,compactQuads,RetainedShapeCounters()<>Null)
+		Return caps
+	End Method
+
+	Method NativeRenderStats:TMax2DRenderStats() Override
+		Local result:TMax2DRenderStats=New TMax2DRenderStats
+		result.Provide(EMax2DMetric.Draws)
+		result.Provide(EMax2DMetric.Geometry)
+		result.Provide(EMax2DMetric.Switches)
+		result.textureSwitches=sourceChanges
+		result.targetSwitches=targetChanges
+		result.Provide(EMax2DMetric.Scissors)
+		result.Provide(EMax2DMetric.Bindings)
+		result.scissorSets=drawMetrics[0]
+		result.samplerBinds=drawMetrics[0]
+		If compactQuads Then
+			result.Provide(EMax2DMetric.Textures)
+			result.multiDraws=drawMetrics[5]
+			result.textureSlots=drawMetrics[6]
+			result.Provide(EMax2DMetric.Clips)
+			result.clipDraws=drawMetrics[3]
+			result.clipBytes=drawMetrics[4]
+			result.Provide(EMax2DMetric.Instances)
+			result.instancedQuads=drawMetrics[2]
+		End If
+		result.drawCalls=drawMetrics[0]
+		result.Provide(EMax2DMetric.Retention)
+		result.Provide(EMax2DMetric.VertexBuffers)
+		result.geometryUploads=drawMetrics[7]
+		result.reusedBytes=drawMetrics[8]
+		result.skippedUploads=drawMetrics[9]
+		result.geometryBypasses=drawMetrics[10]
+		result.gpuBytes=m2d11_geometry_size(native)
+		result.mirrorBytes=result.gpuBytes
+		result.geometryBytes=drawMetrics[1]
+		If compactQuads Then shapeCounters.Report(result)
+		Return result
+	End Method
+
 
 	Rem
 	bbdoc: Opaque backend resource handle; managed by the owning graphics context.
@@ -67,22 +145,33 @@ Type TD3D11Max2DContext Extends TMax2DContext
 	param: Nonzero for native-operation success; zero triggers an exception.
 	End Rem
  Method Require(ok:Int)
-  If Not ok Then Throw "Max2D D3D11: "+String.FromUTF8String(m2d11_error())
+  If ok Then Return
+  Local message:String="Max2D D3D11: "+String.FromUTF8String(m2d11_error())
+  If managedRecovery And native And DeviceHost().DeviceStatus()<0 Then DeviceLost(message)
+  Throw message
  End Method
 
 	Rem
 	bbdoc: Makes this graphics context current for native rendering operations.
 	End Rem
- Method Activate() Override
-  D3D11GraphicsDriver().SetGraphics(graphics)
- End Method
+	Method Activate() Override
+		D3D11GraphicsDriver().SetGraphics(graphics)
+	End Method
+
+	Rem
+	bbdoc: Returns the device and swap chain host, which may differ from the window owner.
+	End Rem
+	Method DeviceHost:TD3D11Graphics()
+		Return TD3D11Graphics(graphics)
+	End Method
 
 	Rem
 	bbdoc: Restores a lost device and invalidates native frames for lazy recreation.
 	End Rem
  Method EnsureDevice()
-  Local g:TD3D11Graphics=TD3D11Graphics(graphics)
+  Local g:TD3D11Graphics=DeviceHost()
   If native And g.DeviceStatus()>=0 Then Return
+  If native And managedRecovery Then DeviceLost("Direct3D 11 device removed: "+g.DeviceStatus())
   ' Keep logical frames and CPU copies; discard every reference to the old device.
   For Local frame:TD3D11ImageFrame=EachIn frames
    m2d11_destroy(frame.native);frame.native=Null
@@ -145,7 +234,7 @@ Type TD3D11Max2DContext Extends TMax2DContext
   End If
 ?win32
   If result Then Return True
-  If TD3D11Graphics(graphics).DeviceStatus()<0 Then
+  If DeviceHost().DeviceStatus()<0 Then
    EnsureDevice()
    Return False
   End If
@@ -158,9 +247,9 @@ Type TD3D11Max2DContext Extends TMax2DContext
  Method Ready:Int()
   EnsureDevice()
   Try
-   Return TD3D11Graphics(graphics).Ready()
+   Return DeviceHost().Ready()
   Catch error:Object
-   If TD3D11Graphics(graphics).DeviceStatus()>=0 Then Throw error
+   If DeviceHost().DeviceStatus()>=0 Then Throw error
    EnsureDevice()
    Return False
   End Try
@@ -172,7 +261,7 @@ Type TD3D11Max2DContext Extends TMax2DContext
  Method RenderTarget:Byte Ptr()
   EnsureFrame(target)
   If target Then Return m2d11_target(TD3D11ImageFrame(target).native)
-  Return TD3D11Graphics(graphics).GetRenderTarget()
+  Return DeviceHost().GetRenderTarget()
  End Method
 
 	Rem
@@ -187,10 +276,11 @@ Type TD3D11Max2DContext Extends TMax2DContext
   Try
    result=D3D11GraphicsDriver().Flip(sync)
   Catch error:Object
-   If TD3D11Graphics(graphics).DeviceStatus()>=0 Then Throw error
+   If DeviceHost().DeviceStatus()>=0 Then Throw error
    EnsureDevice()
    Return False
   End Try
+  EndDrawSequence()
   If Not result Then Delay(10)
   Return result
  End Method
@@ -366,17 +456,180 @@ Type TD3D11Max2DContext Extends TMax2DContext
 	param: Number of items to process.
 	End Rem
  Method NativeSubmit(frame:TImageFrame,blend:Int,vertices:Float Ptr,count:Int) Override
+  SubmitGeometry(frame,blend,vertices,count,False)
+ End Method
+
+ Rem
+ bbdoc: Enables batching of up to eight texture and sampler pairs per compact draw.
+ param: Pass False to flush when the source texture changes.
+ returns: True when the current context can use the enabled setting.
+ End Rem
+ Method SetMultiTexture:Int(enabled:Int)
+  CheckOpen()
+  Flush()
+  multiTexture=enabled
+  Return enabled And compactQuads And mixSolidQuads
+ End Method
+
+ Rem
+ bbdoc: Reuses a slot or adds the texture in drawing order. A full table ends the batch.
+ End Rem
+ Method ShareQuadTexture:Int(frame:TImageFrame) Override
+  If Not multiTexture Then Return False
+  If Not textureCount Then
+   textures[0]=batchFrame
+   textureCount=1
+  End If
+  Local slot:Int
+  While slot<textureCount And textures[slot]<>frame
+   slot:+1
+  Wend
+  If slot=textures.Length Then Return False
+  If slot=textureCount Then
+   textures[slot]=frame
+   textureCount:+1
+  End If
+  MarkTextureSlot()
+  textureSlot=slot
+  Return True
+ End Method
+
+ Private
+ ' Only the batch copy carries the slot. Rounded borders use the same word for width.
+ Method MarkTextureSlot()
+  If textureSlot Then
+   For Local i:Int=textureStart Until batchCount
+    If batch[i*16+10]=0 Then batch[i*16+11]=textureSlot
+   Next
+  End If
+  textureStart=batchCount
+ End Method
+
+ Public
+ Rem
+ bbdoc: Allows compact draws to share a batch across changes to the viewport clip.
+ param: False flushes at every clip change. The SDL3 host enables batching by default.
+ End Rem
+ Method SetClipBatching(enabled:Int)
+  CheckOpen()
+  Flush()
+  clipBatching=enabled
+ End Method
+
+ Method ApplyClip() Override
+  If Not clipBatching Or Not batchQuads Or Not batchCount Or pixelWidth>65535 Or pixelHeight>65535 Then
+   ApplyView()
+   Return
+  End If
+  CheckOpen()
+  EnsureDevice()
+  If Not clipRecords Then clipRecords=New Short[batch.Length/4]
+  If Not m2d11_save_clip(native,clipRecords,savedClips,batchCount) Then
+   ApplyView()
+   Return
+  End If
+  savedClips=batchCount
+  NativeView(target,view)
+ End Method
+
+ Method NativeSubmitQuads(frame:TImageFrame,blend:Int,records:Float Ptr,count:Int) Override
+  Local clips:Short Ptr
+  If savedClips Then
+   If savedClips<count Then Require(m2d11_save_clip(native,clipRecords,savedClips,count))
+   clips=clipRecords
+   savedClips=0
+  End If
+  If Not textureCount Then
+   SubmitGeometry(frame,blend,records,count,True,clips)
+   Return
+  End If
+  MarkTextureSlot()
+  Try
+   SubmitGeometry(textures[0],blend,records,count,True,clips)
+  Finally
+   ClearTextureTable()
+  End Try
+ End Method
+
+ Rem
+ bbdoc: Selects GPU geometry reuse for this window and clears previously retained buffers.
+ param: Pass False to stream every batch.
+ param: Temporarily stream batches that repeatedly change by at least two thirds.
+ End Rem
+ Method SetRetainedGeometry(enabled:Int,adaptive:Int=True)
+  CheckOpen()
+  Flush()
+  m2d11_geometry_reset(native)
+  geometryMode=0
+  If enabled Then geometryMode=1+Int(adaptive<>0)
+ End Method
+
+ Rem
+ bbdoc: Starts a new sequence of offscreen draws for geometry reuse.
+ about: Presentation does this automatically. Call before each offscreen frame when rendering without a window flip.
+ End Rem
+ Method BeginGeometryFrame()
+  CheckOpen()
+  Flush()
+  m2d11_geometry_frame(native)
+ End Method
+
+ Rem
+ bbdoc: Starts a new sequence for texture and target switches after presentation.
+ End Rem
+ Method EndDrawSequence()
+  m2d11_geometry_frame(native)
+  lastSource=0
+ End Method
+
+ Private
+ Method ClearTextureTable()
+  For Local i:Int=0 Until textureCount
+   textures[i]=Null
+   nativeTextures[i]=Null
+  Next
+  textureStart=0;textureSlot=0;textureCount=0
+ End Method
+
+ ' Stable IDs avoid retaining frames or confusing recycled native handles.
+ Method DrawIdentity:Long(frame:TD3D11ImageFrame)
+  If Not frame Then Return 1
+  If Not frame.drawId Then
+   nextDrawId:+1
+   frame.drawId=nextDrawId
+  End If
+  Return frame.drawId
+ End Method
+
+ Method SubmitGeometry(frame:TImageFrame,blend:Int,vertices:Float Ptr,count:Int,quad:Int,clips:Short Ptr=Null)
   EnsureDevice()
   If Not target And Not Ready() Then Return
   EnsureFrame(frame)
   Local image:Byte Ptr
   If frame Then image=TD3D11ImageFrame(frame).native
-  Local result:Int=m2d11_submit(native,RenderTarget(),image,blend,vertices,count,target<>Null)
+  ' Resolve handles after device recovery, never while queuing the batch.
+  For Local i:Int=0 Until textureCount
+   EnsureFrame(textures[i])
+   nativeTextures[i]=TD3D11ImageFrame(textures[i]).native
+  Next
+  Local previous:Long=drawMetrics[0]
+  Local result:Int=m2d11_submit(native,RenderTarget(),image,blend,vertices,count,target<>Null,drawMetrics,quad,clips,nativeTextures,textureCount,geometryMode)
   If Not Operation(result) Then Return
+  If previous<>drawMetrics[0] Then
+   Local sourceId:Long=DrawIdentity(TD3D11ImageFrame(frame))
+   Local targetId:Long=DrawIdentity(TD3D11ImageFrame(target))
+   If lastSource Then
+    If lastSource<>sourceId Then sourceChanges:+1
+    If lastTarget<>targetId Then targetChanges:+1
+   End If
+   lastSource=sourceId
+   lastTarget=targetId
+  End If
   stats.mipmapGenerations:+result-1
   If target Then m2d11_dirty(TD3D11ImageFrame(target).native)
  End Method
 
+ Public
 	Rem
 	bbdoc: Gets the window coordinate extent used by mouse input.
 	param: Receives width of the rectangle or drawing surface.
@@ -440,7 +693,7 @@ Type TD3D11Max2DContext Extends TMax2DContext
   If frame Then
    surface=m2d11_target(TD3D11ImageFrame(frame).native)
   Else
-   surface=TD3D11Graphics(graphics).GetRenderTarget()
+   surface=DeviceHost().GetRenderTarget()
   End If
   If Not Operation(m2d11_read(native,surface,x,y,w,h,pixmap.pixels,pixmap.pitch,frame<>Null)) Then Throw "Max2D D3D11: device replaced during readback; redraw and retry"
   Return pixmap
@@ -606,7 +859,7 @@ Type TD3D11Max2DContext Extends TMax2DContext
   Try
    graphics.Resize(width,height)
   Catch error:Object
-   If TD3D11Graphics(graphics).DeviceStatus()>=0 Then
+   If DeviceHost().DeviceStatus()>=0 Then
     If TMax2DGraphics.selected And TMax2DGraphics.selected.context=Self Then SetGraphics(TMax2DGraphics.selected)
     Throw error
    End If
@@ -621,14 +874,22 @@ Type TD3D11Max2DContext Extends TMax2DContext
  Method Close() Override
   If closed Then Return
   ' Closing must release resources even after a fatal device-removal error.
+  ClearTextureTable()
   batchCount=0;batchFrame=Null;target=Null
   While Not frames.IsEmpty()
    TImageFrame(frames.RemoveFirst()).Dispose()
   Wend
   uploadImage=Null
   m2d11_close(native);native=Null
-  If graphics Then graphics.Close()
+  CloseHost()
   graphics=Null;closed=True
+ End Method
+
+ Rem
+ bbdoc: Releases the window host after all rendering resources are gone.
+ End Rem
+ Method CloseHost()
+  If graphics Then graphics.Close()
   D3D11Max2DDriver().live=Null
  End Method
 
@@ -715,8 +976,8 @@ param: Exclusive fullscreen height; zero uses the current drawing height.
 param: Refresh rate in hertz; zero selects the backend default.
 End Rem
 Function D3D11SetFullscreen(enabled:Int,width:Int=0,height:Int=0,hertz:Int=0)
- If Not TD3D11Max2DContext(TMax2DGraphics.Current().context) Then Throw "Max2D D3D11: current graphics uses another backend"
- SetFullscreen(enabled,width,height,hertz)
+	If Not TD3D11Max2DContext(TMax2DGraphics.Current().context) Then Throw "Max2D D3D11: current graphics uses another backend"
+	SetFullscreen(enabled,width,height,hertz)
 End Function
 
 Rem
@@ -724,23 +985,23 @@ bbdoc: Switches the current D3D11 canvas between borderless fullscreen and windo
 param: True to enable the mode; False to restore windowed mode.
 End Rem
 Function D3D11SetBorderless(enabled:Int)
- If Not TD3D11Max2DContext(TMax2DGraphics.Current().context) Then Throw "Max2D D3D11: current graphics uses another backend"
- SetBorderlessFullscreen(enabled)
+	If Not TD3D11Max2DContext(TMax2DGraphics.Current().context) Then Throw "Max2D D3D11: current graphics uses another backend"
+	SetBorderlessFullscreen(enabled)
 End Function
 
 Rem
 bbdoc: Returns the shared Direct3D 11 Max2D graphics driver.
 End Rem
 Function D3D11Max2DDriver:TD3D11Max2DDriver()
- Global driver:TD3D11Max2DDriver=New TD3D11Max2DDriver
- Return driver
+	Global driver:TD3D11Max2DDriver=New TD3D11Max2DDriver
+	Return driver
 End Function
 
 Extern "C"
 	Function m2d11_blend:Int(context:Byte Ptr,blend:Int)
- Function m2d11_error:Byte Ptr()
- Function m2d11_open:Byte Ptr(device:ID3D11Device,context:ID3D11DeviceContext)
- Function m2d11_close(context:Byte Ptr)
+	Function m2d11_error:Byte Ptr()
+	Function m2d11_open:Byte Ptr(device:ID3D11Device,context:ID3D11DeviceContext)
+	Function m2d11_close(context:Byte Ptr)
 	Function m2d11_update_level:Int(context:Byte Ptr,frame:Byte Ptr,level:Int,pixels:Byte Ptr,pitch:Int)
 	Function m2d11_supplied_supported:Int(context:Byte Ptr,coverage:Int,bits:Int)
 	Function m2d11_compressed_supported:Int(context:Byte Ptr,compression:Int)
@@ -750,15 +1011,19 @@ Extern "C"
 	Function m2d11_coverage_supported:Int(context:Byte Ptr)
 	Function m2d11_coverage:Int(frame:Byte Ptr)
 	Function m2d11_create:Byte Ptr(context:Byte Ptr,width:Int,height:Int,flags:Int,target:Int,coverage:Int,floatBits:Int,levels:Int,compression:Int)
- Function m2d11_mipmaps:Int(context:Byte Ptr)
- Function m2d11_dirty(frame:Byte Ptr)
- Function m2d11_target:Byte Ptr(frame:Byte Ptr)
- Function m2d11_destroy(frame:Byte Ptr)
- Function m2d11_update:Int(context:Byte Ptr,frame:Byte Ptr,pixels:Byte Ptr,pitch:Int,x:Int,y:Int,w:Int,h:Int)
- Function m2d11_submit:Int(context:Byte Ptr,target:Byte Ptr,frame:Byte Ptr,blend:Int,vertices:Float Ptr,count:Int,premult:Int)
- Function m2d11_view:Int(context:Byte Ptr,width:Int,height:Int,ox:Int,oy:Int,vw:Int,vh:Int,sx:Float,sy:Float,x:Int,y:Int,w:Int,h:Int)
- Function m2d11_clear:Int(context:Byte Ptr,target:Byte Ptr,bars:Int,r:Int,g:Int,b:Int,a:Float,br:Int,bg:Int,bb:Int,premult:Int)
- Function m2d11_read:Int(context:Byte Ptr,target:Byte Ptr,x:Int,y:Int,w:Int,h:Int,pixels:Byte Ptr,pitch:Int,premult:Int)
+	Function m2d11_mipmaps:Int(context:Byte Ptr)
+	Function m2d11_dirty(frame:Byte Ptr)
+	Function m2d11_target:Byte Ptr(frame:Byte Ptr)
+	Function m2d11_destroy(frame:Byte Ptr)
+	Function m2d11_update:Int(context:Byte Ptr,frame:Byte Ptr,pixels:Byte Ptr,pitch:Int,x:Int,y:Int,w:Int,h:Int)
+	Function m2d11_submit:Int(context:Byte Ptr,target:Byte Ptr,frame:Byte Ptr,blend:Int,vertices:Float Ptr,count:Int,premult:Int,metrics:Long Ptr,quad:Int,clips:Short Ptr,sources:Byte Ptr Ptr,slots:Int,retention:Int)
+	Function m2d11_geometry_frame(context:Byte Ptr)
+	Function m2d11_geometry_reset(context:Byte Ptr)
+	Function m2d11_geometry_size:Int(context:Byte Ptr)
+	Function m2d11_save_clip:Int(context:Byte Ptr,clips:Short Ptr,first:Int,finish:Int)
+	Function m2d11_view:Int(context:Byte Ptr,width:Int,height:Int,ox:Int,oy:Int,vw:Int,vh:Int,sx:Float,sy:Float,x:Int,y:Int,w:Int,h:Int)
+	Function m2d11_clear:Int(context:Byte Ptr,target:Byte Ptr,bars:Int,r:Int,g:Int,b:Int,a:Float,br:Int,bg:Int,bb:Int,premult:Int)
+	Function m2d11_read:Int(context:Byte Ptr,target:Byte Ptr,x:Int,y:Int,w:Int,h:Int,pixels:Byte Ptr,pitch:Int,premult:Int)
 
 	Function m2d11_texture_size(context:Byte Ptr,width:Int Ptr,height:Int Ptr)
 	Function m2d11_render_image:Int(context:Byte Ptr,width:Int,height:Int)

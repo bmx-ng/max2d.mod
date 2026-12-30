@@ -122,7 +122,7 @@ Type TMax2DState
 	Rem
 	bbdoc: Parent transform coefficient mapping x to x.
 	End Rem
-	Field coordXX:Double=1
+	Field coordXX:Double = 1
 
 	Rem
 	bbdoc: Parent transform coefficient mapping y to x.
@@ -137,7 +137,7 @@ Type TMax2DState
 	Rem
 	bbdoc: Parent transform coefficient mapping y to y.
 	End Rem
-	Field coordYY:Double=1
+	Field coordYY:Double = 1
 
 	Rem
 	bbdoc: Parent transform horizontal translation.
@@ -157,7 +157,7 @@ Type TMax2DState
 	Rem
 	bbdoc: Cached camera transform coefficient mapping x to x.
 	End Rem
-	Field cameraXX:Double=1
+	Field cameraXX:Double = 1
 
 	Rem
 	bbdoc: Cached camera transform coefficient mapping y to x.
@@ -172,7 +172,7 @@ Type TMax2DState
 	Rem
 	bbdoc: Cached camera transform coefficient mapping y to y.
 	End Rem
-	Field cameraYY:Double=1
+	Field cameraYY:Double = 1
 
 	Rem
 	bbdoc: Cached camera horizontal translation.
@@ -198,14 +198,20 @@ Type TMax2DState
 	about: Reuses the destination camera when possible, without sharing mutable camera settings. The destination must not be Null. Copying to Self has no effect.
 	End Rem
 	Method CopyTo(result:TMax2DState)
-		If Not result Then Throw "Max2D: state destination is null"
-		If result=Self Then Return
+		If Not result Then
+			Throw "Max2D: state destination is null"
+		End If
+
+		If result = Self Then
+			Return
+		End If
+
 		result.red = red
 		result.green = green
 		result.blue = blue
 		result.alpha = alpha
-		result.colorByteAlpha=colorByteAlpha
-		result.clsByteAlpha=clsByteAlpha
+		result.colorByteAlpha = colorByteAlpha
+		result.clsByteAlpha = clsByteAlpha
 		result.clsRed = clsRed
 		result.clsGreen = clsGreen
 		result.clsBlue = clsBlue
@@ -223,26 +229,30 @@ Type TMax2DState
 		result.originY = originY
 		result.handleX = handleX
 		result.handleY = handleY
-		result.coordXX=coordXX
-		result.coordXY=coordXY
-		result.coordYX=coordYX
-		result.coordYY=coordYY
-		result.coordTX=coordTX
-		result.coordTY=coordTY
+		result.coordXX = coordXX
+		result.coordXY = coordXY
+		result.coordYX = coordYX
+		result.coordYY = coordYY
+		result.coordTX = coordTX
+		result.coordTY = coordTY
 		If camera Then
-			If Not result.camera Or result.camera=camera Then result.camera=New TCamera2D
-			result.camera.x=camera.x; result.camera.y=camera.y
-			result.camera.offsetX=camera.offsetX; result.camera.offsetY=camera.offsetY
-			result.camera.zoom=camera.zoom; result.camera.rotation=camera.rotation
+			If Not result.camera Or result.camera = camera Then
+				result.camera = New TCamera2D
+			End If
+
+			result.camera.x = camera.x; result.camera.y = camera.y
+			result.camera.offsetX = camera.offsetX; result.camera.offsetY = camera.offsetY
+			result.camera.zoom = camera.zoom; result.camera.rotation = camera.rotation
 		Else
-			result.camera=Null
+			result.camera = Null
 		End If
-		result.cameraXX=cameraXX
-		result.cameraXY=cameraXY
-		result.cameraYX=cameraYX
-		result.cameraYY=cameraYY
-		result.cameraTX=cameraTX
-		result.cameraTY=cameraTY
+
+		result.cameraXX = cameraXX
+		result.cameraXY = cameraXY
+		result.cameraYX = cameraYX
+		result.cameraYY = cameraYY
+		result.cameraTX = cameraTX
+		result.cameraTY = cameraTY
 	End Method
 
 	' Compose the linear drawing matrix without allocating a captured transform.
@@ -254,13 +264,13 @@ Type TMax2DState
 	param: Receives coefficient mapping input x to output y.
 	param: Receives coefficient mapping input y to output y.
 	End Rem
-	Method DrawingMatrix(xx:Double Var,xy:Double Var,yx:Double Var,yy:Double Var)
-		Local a:Double=coordXX*ix+coordXY*jx,b:Double=coordXX*iy+coordXY*jy
-		Local c:Double=coordYX*ix+coordYY*jx,d:Double=coordYX*iy+coordYY*jy
-		xx=cameraXX*a+cameraXY*c
-		xy=cameraXX*b+cameraXY*d
-		yx=cameraYX*a+cameraYY*c
-		yy=cameraYX*b+cameraYY*d
+	Method DrawingMatrix(xx:Double Var, xy:Double Var, yx:Double Var, yy:Double Var)
+		Local a:Double = coordXX * ix + coordXY * jx, b:Double = coordXX * iy + coordXY * jy
+		Local c:Double = coordYX * ix + coordYY * jx, d:Double = coordYX * iy + coordYY * jy
+		xx = cameraXX * a + cameraXY * c
+		xy = cameraXX * b + cameraXY * d
+		yx = cameraYX * a + cameraYY * c
+		yy = cameraYX * b + cameraYY * d
 	End Method
 
 	Rem
@@ -283,7 +293,7 @@ Type TMax2DSavedState
 	Rem
 	bbdoc: Whether this saved entry is still present on the canvas stack.
 	End Rem
-	Field active:Int=True
+	Field active:Int = True
 
 	Rem
 	bbdoc: Whether a deterministic state scope owns this stack entry.
@@ -371,25 +381,31 @@ bbdoc: Reusable polygon vertices and triangle indices, with optional texture coo
 End Rem
 Type TMesh2D
 
- Rem
- bbdoc: Optional alternating normalized u and v coordinates, one pair per vertex.
- about: Coordinates address the full logical image rectangle, from zero to one. Raw edits must preserve valid length and finite coordinates in range; invalidate scene consumers after edits.
- End Rem
- Field uv:Float[]
+	Rem
+	bbdoc: Optional alternating normalized u and v coordinates, one pair per vertex.
+	about: Coordinates address the full logical image rectangle, from zero to one. Raw edits must preserve valid length and finite coordinates in range; invalidate scene consumers after edits.
+	End Rem
+	Field uv:Float[]
 
- Rem
- bbdoc: Copies normalized texture coordinates, or clears them with Null.
- about: Requires one pair per vertex, with finite values in 0..1. Image handles do not affect mesh geometry. Atlas frames are mapped to their source rectangle when drawn.
- End Rem
- Method SetUV(values:Float[])
-  If values Then
-   If values.Length<>xy.Length Then Throw "Max2D: mesh UV count must match vertices"
-   For Local value:Float=EachIn values
-    If IsNan(value) Or IsInf(value) Or value<0 Or value>1 Then Throw "Max2D: mesh UV must be finite and within 0..1"
-   Next
-  End If
-  uv=values[..]
- End Method
+	Rem
+	bbdoc: Copies normalized texture coordinates, or clears them with Null.
+	about: Requires one pair per vertex, with finite values in 0..1. Image handles do not affect mesh geometry. Atlas frames are mapped to their source rectangle when drawn.
+	End Rem
+	Method SetUV(values:Float[])
+		If values Then
+			If values.Length <> xy.Length Then
+				Throw "Max2D: mesh UV count must match vertices"
+			End If
+
+			For Local value:Float = EachIn values
+				If IsNan(value) Or IsInf(value) Or value < 0 Or value > 1 Then
+					Throw "Max2D: mesh UV must be finite and within 0..1"
+				End If
+			Next
+		End If
+
+		uv = values[..]
+	End Method
 
 	Rem
 	bbdoc: Alternating local x and y coordinates of mesh vertices.
@@ -408,16 +424,28 @@ Type TMesh2D
 	param: Optional normalized UV pairs, one per vertex.
 	End Rem
 	Function Create:TMesh2D(xy:Float[], indices:Int[] = Null, uv:Float[] = Null)
-		If xy.Length < 6 Or (xy.Length & 1) Then Throw "Max2D: polygon requires at least three coordinate pairs"
-		If Not indices Then indices = TriangulatePoly(xy)
-		If indices.Length Mod 3 Then Throw "Max2D: indices must describe triangles"
+		If xy.Length < 6 Or (xy.Length & 1) Then
+			Throw "Max2D: polygon requires at least three coordinate pairs"
+		End If
+
+		If Not indices Then
+			indices = TriangulatePoly(xy)
+		End If
+
+		If indices.Length Mod 3 Then
+			Throw "Max2D: indices must describe triangles"
+		End If
+
 		For Local index:Int = EachIn indices
-			If index < 0 Or index >= xy.Length / 2 Then Throw "Max2D: triangle index out of range"
+			If index < 0 Or index >= xy.Length / 2 Then
+				Throw "Max2D: triangle index out of range"
+			End If
 		Next
+
 		Local mesh:TMesh2D = New TMesh2D
 		mesh.xy = xy[..]
 		mesh.indices = indices[..]
-  mesh.SetUV(uv)
+		mesh.SetUV(uv)
 		Return mesh
 	End Function
 
@@ -427,6 +455,9 @@ Rem
 bbdoc: A drawing canvas with its own state and native context.
 End Rem
 Type TMax2DGraphics Extends TGraphics
+	Internal
+	Field embeddedViewport:TMax2DViewport
+	Public
 
 	Rem
 	bbdoc: Currently selected Max2D canvas; maintained by the graphics driver.
@@ -467,7 +498,10 @@ Type TMax2DGraphics Extends TGraphics
 	bbdoc: Returns the currently selected Max2D canvas, throwing if none is active.
 	End Rem
 	Function Current:TMax2DGraphics()
-		If Not selected Or selected.context.closed Then Throw "Max2D: no current graphics context"
+		If Not selected Or selected.context.closed Then
+			Throw "Max2D: no current graphics context"
+		End If
+
 		Return selected
 	End Function
 
@@ -497,12 +531,20 @@ Type TMax2DGraphics Extends TGraphics
 	bbdoc: Closes the graphics resources owned by this object.
 	End Rem
 	Method Close() Override
-		If context.closed Then Return
+		If context.closed Then
+			Return
+		End If
+
 		context.Close()
 		saved.Clear()
 		renderImage = Null
-		If selected = Self Then selected = Null
-		If driver.current = Self Then driver.current = Null
+		If selected = Self Then
+			selected = Null
+		End If
+
+		If driver.current = Self Then
+			driver.current = Null
+		End If
 	End Method
 
 	Rem
@@ -513,7 +555,10 @@ Type TMax2DGraphics Extends TGraphics
 	Method Resize(width:Int, height:Int) Override
 		context.CheckOpen()
 		context.Flush()
-		If width<=0 Or height<=0 Then Throw "Max2D: window dimensions must be positive"
+		If width <= 0 Or height <= 0 Then
+			Throw "Max2D: window dimensions must be positive"
+		End If
+
 		context.Resize(width, height)
 		ValidateSize()
 		context.ApplyView()
@@ -538,7 +583,9 @@ Type TMax2DGraphics Extends TGraphics
 		If context.windowView.automatic Then
 			context.windowView.width = w
 			context.windowView.height = h
-			If context.windowView.fullClip Then context.windowView.Reset(w, h)
+			If context.windowView.fullClip Then
+				context.windowView.Reset(w, h)
+			End If
 		End If
 	End Method
 
@@ -547,7 +594,10 @@ Type TMax2DGraphics Extends TGraphics
 	param: Blend mode, such as ALPHABLEND or SOLIDBLEND.
 	End Rem
 	Method SetBlend(blend:Int)
-		If Not context.SupportsBlend(blend) Then Throw "Max2D: blend mode unsupported by this backend"
+		If Not context.SupportsBlend(blend) Then
+			Throw "Max2D: blend mode unsupported by this backend"
+		End If
+
 		state.blend = blend
 	End Method
 
@@ -558,7 +608,7 @@ Type TMax2DGraphics Extends TGraphics
 	param: Blue component, from 0 to 255.
 	End Rem
 	Method SetColor(red:Int, green:Int, blue:Int)
-		state.colorByteAlpha=255
+		state.colorByteAlpha = 255
 		state.red = Min(255, Max(0, red))
 		state.green = Min(255, Max(0, green))
 		state.blue = Min(255, Max(0, blue))
@@ -580,7 +630,7 @@ Type TMax2DGraphics Extends TGraphics
 	param: Opacity multiplier, from 0.0 to 1.0.
 	End Rem
 	Method SetClsColor(red:Int, green:Int, blue:Int, alpha:Float = 1)
-		state.clsByteAlpha=255
+		state.clsByteAlpha = 255
 		state.clsRed = Min(255, Max(0, red))
 		state.clsGreen = Min(255, Max(0, green))
 		state.clsBlue = Min(255, Max(0, blue))
@@ -592,7 +642,10 @@ Type TMax2DGraphics Extends TGraphics
 	param: Positive line width in logical drawing units.
 	End Rem
 	Method SetLineWidth(width:Float)
-		If width <= 0 Then Throw "Max2D: line width must be positive"
+		If width <= 0 Then
+			Throw "Max2D: line width must be positive"
+		End If
+
 		state.lineWidth = width
 	End Method
 
@@ -603,13 +656,22 @@ Type TMax2DGraphics Extends TGraphics
 	param: VIRTUAL_STRETCH, VIRTUAL_LETTERBOX, VIRTUAL_INTEGER or VIRTUAL_NATIVE.
 	End Rem
 	Method SetVirtualResolution(width:Float, height:Float, presentation:Int = VIRTUAL_STRETCH)
-		If width <= 0 Or height <= 0 Then Throw "Max2D: logical dimensions must be positive"
-		If presentation < VIRTUAL_STRETCH Or presentation > VIRTUAL_INTEGER Then Throw "Max2D: invalid presentation mode"
+		If width <= 0 Or height <= 0 Then
+			Throw "Max2D: logical dimensions must be positive"
+		End If
+
+		If presentation < VIRTUAL_STRETCH Or presentation > VIRTUAL_INTEGER Then
+			Throw "Max2D: invalid presentation mode"
+		End If
+
 		context.view.presentation = presentation
 		context.view.width = width
 		context.view.height = height
 		context.view.automatic = False
-		If context.view.fullClip Then context.view.Reset(width, height)
+		If context.view.fullClip Then
+			context.view.Reset(width, height)
+		End If
+
 		context.ApplyView()
 	End Method
 
@@ -621,13 +683,16 @@ Type TMax2DGraphics Extends TGraphics
 	param: Height of the pixel rectangle.
 	End Rem
 	Method SetViewport(x:Int, y:Int, w:Int, h:Int)
-		If w < 0 Or h < 0 Then Throw "Max2D: viewport dimensions cannot be negative"
+		If w < 0 Or h < 0 Then
+			Throw "Max2D: viewport dimensions cannot be negative"
+		End If
+
 		context.view.x = x
 		context.view.y = y
 		context.view.w = w
 		context.view.h = h
 		context.view.fullClip = False
-		context.ApplyView()
+		context.ApplyClip()
 	End Method
 
 	Rem
@@ -636,7 +701,10 @@ Type TMax2DGraphics Extends TGraphics
 	End Rem
 	Method SetRenderImage(image:TRenderImage)
 		Local frame:TImageFrame
-		If image Then frame = image.Frame(0, Self)
+		If image Then
+			frame = image.Frame(0, Self)
+		End If
+
 		context.SetTarget(frame)
 		renderImage = image
 	End Method
@@ -656,8 +724,14 @@ Type TMax2DGraphics Extends TGraphics
 	about: Does not push onto the state stack or change the snapshot's active/scoped flags. Do not overwrite an entry that is still on a canvas stack. Snapshot state and camera storage are reused where possible.
 	End Rem
 	Method CaptureState(entry:TMax2DSavedState)
-		If Not entry Then Throw "Max2D: state snapshot is null"
-		If Not entry.state Or entry.state=state Then entry.state=New TMax2DState
+		If Not entry Then
+			Throw "Max2D: state snapshot is null"
+		End If
+
+		If Not entry.state Or entry.state = state Then
+			entry.state = New TMax2DState
+		End If
+
 		state.CopyTo(entry.state)
 		entry.font = imageFont
 		entry.target = renderImage
@@ -671,20 +745,26 @@ Type TMax2DGraphics Extends TGraphics
 		entry.automatic = view.automatic
 		entry.fullClip = view.fullClip
 		entry.presentation = view.presentation
-		entry.barRed=view.barRed
-		entry.barGreen=view.barGreen
-		entry.barBlue=view.barBlue
+		entry.barRed = view.barRed
+		entry.barGreen = view.barGreen
+		entry.barBlue = view.barBlue
 	End Method
 
 	Rem
 	bbdoc: Restores and removes the most recently saved canvas state.
 	End Rem
 	Method PopState()
-		If saved.IsEmpty() Then Throw "Max2D: state stack is empty"
+		If saved.IsEmpty() Then
+			Throw "Max2D: state stack is empty"
+		End If
+
 		Local entry:TMax2DSavedState = TMax2DSavedState(saved.Last())
-		If entry.scoped Then Throw "Max2D: close the state scope instead of popping it manually"
+		If entry.scoped Then
+			Throw "Max2D: close the state scope instead of popping it manually"
+		End If
+
 		saved.RemoveLast()
-		entry.active=False
+		entry.active = False
 		RestoreState(entry)
 	End Method
 
@@ -694,7 +774,13 @@ Type TMax2DGraphics Extends TGraphics
 	param: Saved canvas state to restore.
 	End Rem
 	Method RestoreState(entry:TMax2DSavedState)
-		SetRenderImage(entry.target)
+		' A custom control restoring only drawing state or a clip need not rebind its framebuffer.
+		Local sameView:Int = context.mixSolidQuads And entry.target = renderImage And context.view.width = entry.width And ..
+			context.view.height = entry.height And context.view.presentation = entry.presentation And context.view.automatic = entry.automatic
+		If Not sameView Then
+			SetRenderImage(entry.target)
+		End If
+
 		state = entry.state
 		imageFont = entry.font
 		context.view.width = entry.width
@@ -706,10 +792,14 @@ Type TMax2DGraphics Extends TGraphics
 		context.view.automatic = entry.automatic
 		context.view.fullClip = entry.fullClip
 		context.view.presentation = entry.presentation
-		context.view.barRed=entry.barRed
-		context.view.barGreen=entry.barGreen
-		context.view.barBlue=entry.barBlue
-		context.ApplyView()
+		context.view.barRed = entry.barRed
+		context.view.barGreen = entry.barGreen
+		context.view.barBlue = entry.barBlue
+		If sameView Then
+			context.ApplyClip()
+		Else
+			context.ApplyView()
+		End If
 	End Method
 
 	Rem
@@ -717,23 +807,29 @@ Type TMax2DGraphics Extends TGraphics
 	param: Camera to snapshot; Null disables the camera transform.
 	End Rem
 	Method SetCamera(camera:TCamera2D)
-		If camera Then camera.Validate()
-		state.camera=Null
-		state.cameraXX=1
-		state.cameraXY=0
-		state.cameraYX=0
-		state.cameraYY=1
-		state.cameraTX=0
-		state.cameraTY=0
-		If Not camera Then Return
-		state.camera=camera.Copy()
-		Local c:Double=Cos(camera.rotation)*camera.zoom,s:Double=Sin(camera.rotation)*camera.zoom
-		state.cameraXX=c
-		state.cameraXY=s
-		state.cameraYX=-s
-		state.cameraYY=c
-		state.cameraTX=camera.offsetX-c*camera.x-s*camera.y
-		state.cameraTY=camera.offsetY+s*camera.x-c*camera.y
+		If camera Then
+			camera.Validate()
+		End If
+
+		state.camera = Null
+		state.cameraXX = 1
+		state.cameraXY = 0
+		state.cameraYX = 0
+		state.cameraYY = 1
+		state.cameraTX = 0
+		state.cameraTY = 0
+		If Not camera Then
+			Return
+		End If
+
+		state.camera = camera.Copy()
+		Local c:Double = Cos(camera.rotation) * camera.zoom, s:Double = Sin(camera.rotation) * camera.zoom
+		state.cameraXX = c
+		state.cameraXY = s
+		state.cameraYX = -s
+		state.cameraYY = c
+		state.cameraTX = camera.offsetX - c * camera.x - s * camera.y
+		state.cameraTY = camera.offsetY + s * camera.x - c * camera.y
 	End Method
 
 	Rem
@@ -743,16 +839,17 @@ Type TMax2DGraphics Extends TGraphics
 	param: Horizontal normalized texture coordinate.
 	param: Vertical normalized texture coordinate.
 	End Rem
-	Method SceneVertex(x:Float,y:Float,u:Float=0,v:Float=0)
-		Local localX:Double=x,localY:Double=y
-		x=Float(state.coordXX*localX+state.coordXY*localY+state.coordTX)
-		y=Float(state.coordYX*localX+state.coordYY*localY+state.coordTY)
+	Method SceneVertex(x:Float, y:Float, u:Float = 0, v:Float = 0)
+		Local localX:Double = x, localY:Double = y
+		x = Float(state.coordXX * localX + state.coordXY * localY + state.coordTX)
+		y = Float(state.coordYX * localX + state.coordYY * localY + state.coordTY)
 		If state.camera Then
-			Local worldX:Double=x,worldY:Double=y
-			x=Float(state.cameraXX*worldX+state.cameraXY*worldY+state.cameraTX)
-			y=Float(state.cameraYX*worldX+state.cameraYY*worldY+state.cameraTY)
+			Local worldX:Double = x, worldY:Double = y
+			x = Float(state.cameraXX * worldX + state.cameraXY * worldY + state.cameraTX)
+			y = Float(state.cameraYX * worldX + state.cameraYY * worldY + state.cameraTY)
 		End If
-		context.Vertex(x,y,state.red/255.0,state.green/255.0,state.blue/255.0,state.alpha,u,v)
+
+		context.Vertex(x, y, state.red / 255.0, state.green / 255.0, state.blue / 255.0, state.alpha, u, v)
 	End Method
 
 	Rem
@@ -776,7 +873,7 @@ Type TMax2DGraphics Extends TGraphics
 	param: Vertical normalized texture coordinate.
 	End Rem
 	Method AddVertex(x:Float, y:Float, tx:Float, ty:Float, u:Float = 0, v:Float = 0)
-		SceneVertex(x * state.ix + y * state.iy + tx, x * state.jx + y * state.jy + ty,u,v)
+		SceneVertex(x * state.ix + y * state.iy + tx, x * state.jx + y * state.jy + ty, u, v)
 	End Method
 
 	Rem
@@ -795,43 +892,45 @@ Type TMax2DGraphics Extends TGraphics
 	End Rem
 	Method Quad(frame:TImageFrame, x0:Float, y0:Float, x1:Float, y1:Float, tx:Float, ty:Float, u0:Float = 0, v0:Float = 0, u1:Float = 0, v1:Float = 0)
 		If context.compactQuads Then
-			context.BeginQuads(frame,state.blend)
-			Local a:Double,b:Double,c:Double,d:Double
-			state.DrawingMatrix(a,b,c,d)
-			Local ox:Double=state.coordXX*tx+state.coordXY*ty+state.coordTX
-			Local oy:Double=state.coordYX*tx+state.coordYY*ty+state.coordTY
+			context.BeginQuads(frame, state.blend)
+			Local a:Double, b:Double, c:Double, d:Double
+			state.DrawingMatrix(a, b, c, d)
+			Local ox:Double = state.coordXX * tx + state.coordXY * ty + state.coordTX
+			Local oy:Double = state.coordYX * tx + state.coordYY * ty + state.coordTY
 			If state.camera Then
-				Local wx:Double=ox,wy:Double=oy
-				ox=state.cameraXX*wx+state.cameraXY*wy+state.cameraTX
-				oy=state.cameraYX*wx+state.cameraYY*wy+state.cameraTY
+				Local wx:Double = ox, wy:Double = oy
+				ox = state.cameraXX * wx + state.cameraXY * wy + state.cameraTX
+				oy = state.cameraYX * wx + state.cameraYY * wy + state.cameraTY
 			End If
-			Local offset:Int=context.batchCount*16
-			context.batch[offset]=Float(a*x0+b*y0+ox)
-			context.batch[offset+1]=Float(c*x0+d*y0+oy)
-			context.batch[offset+2]=Float(a*(x1-x0))
-			context.batch[offset+3]=Float(c*(x1-x0))
-			context.batch[offset+4]=Float(b*(y1-y0))
-			context.batch[offset+5]=Float(d*(y1-y0))
-			context.batch[offset+6]=u0
-			context.batch[offset+7]=v0
-			context.batch[offset+8]=u1
-			context.batch[offset+9]=v1
-			context.batch[offset+10]=0
-			context.batch[offset+11]=0
-			context.batch[offset+12]=state.red/255.0
-			context.batch[offset+13]=state.green/255.0
-			context.batch[offset+14]=state.blue/255.0
-			context.batch[offset+15]=state.alpha
-			context.batchCount:+1
+
+			Local offset:Int = context.batchCount * 16
+			context.batch[offset] = Float(a * x0 + b * y0 + ox)
+			context.batch[offset + 1] = Float(c * x0 + d * y0 + oy)
+			context.batch[offset + 2] = Float(a * (x1 - x0))
+			context.batch[offset + 3] = Float(c * (x1 - x0))
+			context.batch[offset + 4] = Float(b * (y1 - y0))
+			context.batch[offset + 5] = Float(d * (y1 - y0))
+			context.batch[offset + 6] = u0
+			context.batch[offset + 7] = v0
+			context.batch[offset + 8] = u1
+			context.batch[offset + 9] = v1
+			context.batch[offset + 10] = Float(context.mixSolidQuads And Not frame)
+			context.batch[offset + 11] = 0
+			context.batch[offset + 12] = state.red / 255.0
+			context.batch[offset + 13] = state.green / 255.0
+			context.batch[offset + 14] = state.blue / 255.0
+			context.batch[offset + 15] = state.alpha
+			context.batchCount :+ 1
 			Return
 		End If
+
 		context.BeginTriangles(frame, state.blend, 6)
-		AddVertex(x0,y0,tx,ty,u0,v0)
-		AddVertex(x1,y0,tx,ty,u1,v0)
-		AddVertex(x1,y1,tx,ty,u1,v1)
-		AddVertex(x0,y0,tx,ty,u0,v0)
-		AddVertex(x1,y1,tx,ty,u1,v1)
-		AddVertex(x0,y1,tx,ty,u0,v1)
+		AddVertex(x0, y0, tx, ty, u0, v0)
+		AddVertex(x1, y0, tx, ty, u1, v0)
+		AddVertex(x1, y1, tx, ty, u1, v1)
+		AddVertex(x0, y0, tx, ty, u0, v0)
+		AddVertex(x1, y1, tx, ty, u1, v1)
+		AddVertex(x0, y1, tx, ty, u0, v1)
 	End Method
 
 	Rem
@@ -846,7 +945,7 @@ Type TMax2DGraphics Extends TGraphics
 		state.iy = 0
 		state.jx = 0
 		state.jy = 1
-		Quad(Null, 0,0,1,1, x + state.originX, y + state.originY)
+		Quad(Null, 0, 0, 1, 1, x + state.originX, y + state.originY)
 		state = old
 	End Method
 
@@ -858,8 +957,11 @@ Type TMax2DGraphics Extends TGraphics
 	param: Destination height in local drawing units.
 	End Rem
 	Method DrawRect(x:Float, y:Float, width:Float, height:Float)
-		If width = 0 Or height = 0 Then Return
-		Quad(Null, -state.handleX, -state.handleY, width-state.handleX, height-state.handleY, x+state.originX, y+state.originY)
+		If width = 0 Or height = 0 Then
+			Return
+		End If
+
+		Quad(Null, -state.handleX, -state.handleY, width - state.handleX, height - state.handleY, x + state.originX, y + state.originY)
 	End Method
 
 	Rem
@@ -873,33 +975,38 @@ Type TMax2DGraphics Extends TGraphics
 	Method DrawLine(x:Float, y:Float, x2:Float, y2:Float, drawLastPixel:Int = True)
 		Local ax:Float = -state.handleX, ay:Float = -state.handleY
 		Local bx:Float = ax + x2 - x, by:Float = ay + y2 - y
-		Local sx:Float = ax*state.ix + ay*state.iy + x + state.originX + 0.5
-		Local sy:Float = ax*state.jx + ay*state.jy + y + state.originY + 0.5
-		Local ex:Float = bx*state.ix + by*state.iy + x + state.originX + 0.5
-		Local ey:Float = bx*state.jx + by*state.jy + y + state.originY + 0.5
-		Local dx:Float = ex-sx, dy:Float = ey-sy
-		Local length:Float = Sqr(dx*dx + dy*dy)
+		Local sx:Float = ax * state.ix + ay * state.iy + x + state.originX + 0.5
+		Local sy:Float = ax * state.jx + ay * state.jy + y + state.originY + 0.5
+		Local ex:Float = bx * state.ix + by * state.iy + x + state.originX + 0.5
+		Local ey:Float = bx * state.jx + by * state.jy + y + state.originY + 0.5
+		Local dx:Float = ex - sx, dy:Float = ey - sy
+		Local length:Float = Sqr(dx * dx + dy * dy)
 		If length = 0 Then
-			If drawLastPixel Then Plot(x, y)
+			If drawLastPixel Then
+				Plot(x, y)
+			End If
+
 			Return
 		End If
+
 		dx :/ length
 		dy :/ length
-		sx :- dx*0.5
-		sy :- dy*0.5
+		sx :- dx * 0.5
+		sy :- dy * 0.5
 		If drawLastPixel Then
-			ex :+ dx*0.5
-			ey :+ dy*0.5
+			ex :+ dx * 0.5
+			ey :+ dy * 0.5
 		Else
-			ex :- dx*0.5
-			ey :- dy*0.5
+			ex :- dx * 0.5
+			ey :- dy * 0.5
 		End If
+
 		Local nx:Float = -dy * state.lineWidth * 0.5, ny:Float = dx * state.lineWidth * 0.5
-		Local points:Float[] = [sx+nx,sy+ny, ex+nx,ey+ny, ex-nx,ey-ny, sx-nx,sy-ny]
-		Local order:Int[] = [0,1,2,0,2,3]
+		Local points:Float[] = [sx + nx, sy + ny, ex + nx, ey + ny, ex - nx, ey - ny, sx - nx, sy - ny]
+		Local order:Int[] = [0, 1, 2, 0, 2, 3]
 		context.BeginTriangles(Null, state.blend, 6)
 		For Local index:Int = EachIn order
-			SceneVertex(points[index*2],points[index*2+1])
+			SceneVertex(points[index * 2], points[index * 2 + 1])
 		Next
 	End Method
 
@@ -911,20 +1018,26 @@ Type TMax2DGraphics Extends TGraphics
 	param: Destination height in local drawing units.
 	End Rem
 	Method DrawOval(x:Float, y:Float, width:Float, height:Float)
-		If width = 0 Or height = 0 Then Return
-		Local rx:Float = width*0.5, ry:Float = height*0.5
-		Local xx:Double,xy:Double,yx:Double,yy:Double
-		state.DrawingMatrix(xx,xy,yx,yy)
-		Local radius:Float = Float(Max(Abs(rx)*Sqr(xx*xx+yx*yx), Abs(ry)*Sqr(xy*xy+yy*yy)))
-		If radius <= 0 Then Return
+		If width = 0 Or height = 0 Then
+			Return
+		End If
+
+		Local rx:Float = width * 0.5, ry:Float = height * 0.5
+		Local xx:Double, xy:Double, yx:Double, yy:Double
+		state.DrawingMatrix(xx, xy, yx, yy)
+		Local radius:Float = Float(Max(Abs(rx) * Sqr(xx * xx + yx * yx), Abs(ry) * Sqr(xy * xy + yy * yy)))
+		If radius <= 0 Then
+			Return
+		End If
+
 		Local segments:Int = Min(4096, Max(12, Ceil(180.0 / ACos(Max(-1.0, 1.0 - 0.25 / radius)))))
-		Local cx:Float = rx-state.handleX, cy:Float = ry-state.handleY
+		Local cx:Float = rx - state.handleX, cy:Float = ry - state.handleY
 		For Local i:Int = 0 Until segments
-			Local a:Float = i * 360.0 / segments, b:Float = (i+1) * 360.0 / segments
+			Local a:Float = i * 360.0 / segments, b:Float = (i + 1) * 360.0 / segments
 			context.BeginTriangles(Null, state.blend, 3)
-			AddVertex(cx,cy,x+state.originX,y+state.originY)
-			AddVertex(Float(cx+Cos(a)*rx),Float(cy+Sin(a)*ry),x+state.originX,y+state.originY)
-			AddVertex(Float(cx+Cos(b)*rx),Float(cy+Sin(b)*ry),x+state.originX,y+state.originY)
+			AddVertex(cx, cy, x + state.originX, y + state.originY)
+			AddVertex(Float(cx + Cos(a) * rx), Float(cy + Sin(a) * ry), x + state.originX, y + state.originY)
+			AddVertex(Float(cx + Cos(b) * rx), Float(cy + Sin(b) * ry), x + state.originX, y + state.originY)
 		Next
 	End Method
 
@@ -938,32 +1051,38 @@ Type TMax2DGraphics Extends TGraphics
 		For Local triangle:Int = 0 Until mesh.indices.Length Step 3
 			context.BeginTriangles(Null, state.blend, 3)
 			For Local corner:Int = 0 Until 3
-				Local index:Int = mesh.indices[triangle+corner] * 2
-				AddVertex(mesh.xy[index]-state.handleX,mesh.xy[index+1]-state.handleY,x+state.originX,y+state.originY)
+				Local index:Int = mesh.indices[triangle + corner] * 2
+				AddVertex(mesh.xy[index] - state.handleX, mesh.xy[index + 1] - state.handleY, x + state.originX, y + state.originY)
 			Next
 		Next
 	End Method
 
- Rem
- bbdoc: Draws a triangle mesh with a shared image and per-vertex normalized UVs.
- about: Requires UVs matching the mesh vertices. Uses current blend, tint, alpha, transforms, viewport and drawing handle; the image handle is ignored. UVs address the full logical image from 0..1 and interpolate affinely within each triangle; no texture repeat is provided. Atlas frames map to their source rectangle with the same filtering rules as DrawImage. Trimmed CPU byte frames use image-owned expanded sampling storage; unsupported trimmed formats throw. Warm unchanged draws allocate no textures. Null mesh or image draws nothing. Raw mesh edits must retain valid indices, lengths and UV values.
- End Rem
- Method DrawTexturedMesh(mesh:TMesh2D,image:TImage,x:Float=0,y:Float=0,frame:Int=0)
-  If Not mesh Or Not image Then Return
-  If mesh.uv.Length<>mesh.xy.Length Then Throw "Max2D: textured mesh requires one UV pair per vertex"
-  image=image.SamplingImage(frame)
-  Local native:TImageFrame=image.Frame(frame,Self)
-  Local source:TImageSource=image.sources[frame]
-  Local u0:Float=Float(image.sourceX[frame])/source.width,v0:Float=Float(image.sourceY[frame])/source.height
-  Local us:Float=Float(image.width)/source.width,vs:Float=Float(image.height)/source.height
-  For Local triangle:Int=0 Until mesh.indices.Length Step 3
-   context.BeginTriangles(native,state.blend,3)
-   For Local corner:Int=0 Until 3
-    Local index:Int=mesh.indices[triangle+corner]*2
-    AddVertex(mesh.xy[index]-state.handleX,mesh.xy[index+1]-state.handleY,x+state.originX,y+state.originY,u0+mesh.uv[index]*us,v0+mesh.uv[index+1]*vs)
-   Next
-  Next
- End Method
+	Rem
+	bbdoc: Draws a triangle mesh with a shared image and per-vertex normalized UVs.
+	about: Requires UVs matching the mesh vertices. Uses current blend, tint, alpha, transforms, viewport and drawing handle; the image handle is ignored. UVs address the full logical image from 0..1 and interpolate affinely within each triangle; no texture repeat is provided. Atlas frames map to their source rectangle with the same filtering rules as DrawImage. Trimmed CPU byte frames use image-owned expanded sampling storage; unsupported trimmed formats throw. Warm unchanged draws allocate no textures. Null mesh or image draws nothing. Raw mesh edits must retain valid indices, lengths and UV values.
+	End Rem
+	Method DrawTexturedMesh(mesh:TMesh2D, image:TImage, x:Float = 0, y:Float = 0, frame:Int = 0)
+		If Not mesh Or Not image Then
+			Return
+		End If
+
+		If mesh.uv.Length <> mesh.xy.Length Then
+			Throw "Max2D: textured mesh requires one UV pair per vertex"
+		End If
+
+		image = image.SamplingImage(frame)
+		Local native:TImageFrame = image.Frame(frame, Self)
+		Local source:TImageSource = image.sources[frame]
+		Local u0:Float = Float(image.sourceX[frame]) / source.width, v0:Float = Float(image.sourceY[frame]) / source.height
+		Local us:Float = Float(image.width) / source.width, vs:Float = Float(image.height) / source.height
+		For Local triangle:Int = 0 Until mesh.indices.Length Step 3
+			context.BeginTriangles(native, state.blend, 3)
+			For Local corner:Int = 0 Until 3
+				Local index:Int = mesh.indices[triangle + corner] * 2
+				AddVertex(mesh.xy[index] - state.handleX, mesh.xy[index + 1] - state.handleY, x + state.originX, y + state.originY, u0 + mesh.uv[index] * us, v0 + mesh.uv[index + 1] * vs)
+			Next
+		Next
+	End Method
 
 	Rem
 	bbdoc: Draws a source image rectangle with explicit destination size and handle.
@@ -981,34 +1100,47 @@ Type TMax2DGraphics Extends TGraphics
 	param: Zero-based image frame index.
 	End Rem
 	Method DrawImageRegion(image:TImage, x:Float, y:Float, width:Float, height:Float, sx:Float, sy:Float, sw:Float, sh:Float, hx:Float, hy:Float, frame:Int = 0)
-		If Not image Then Return
-		If sw <= 0 Or sh <= 0 Or width = 0 Or height = 0 Then Return
-		If sx < 0 Or sy < 0 Or sx+sw > image.width Or sy+sh > image.height Then Throw "Max2D: image source rectangle out of bounds"
-		image.CheckIndex(frame)
-		Local left:Float=sx,top:Float=sy,right:Float=sx+sw,bottom:Float=sy+sh
-		Local x0:Float=-hx,y0:Float=-hy,x1:Float=width-hx,y1:Float=height-hy
-		Local ox:Int,oy:Int
-		Local trim:TImageTrim=image.Trim(frame)
-		If trim Then
-			ox=trim.x
-			oy=trim.y
-			left=Max(left,Float(ox))
-			top=Max(top,Float(oy))
-			right=Min(right,Float(ox+trim.width))
-			bottom=Min(bottom,Float(oy+trim.height))
-			If right<=left Or bottom<=top Then Return
-			x0=-hx+(left-sx)*width/sw
-			y0=-hy+(top-sy)*height/sh
-			x1=-hx+(right-sx)*width/sw
-			y1=-hy+(bottom-sy)*height/sh
+		If Not image Then
+			Return
 		End If
-		Local native:TImageFrame=image.Frame(frame,Self)
-		Local source:TImageSource=image.sources[frame]
-		Local u0:Float=(image.sourceX[frame]+left-ox)/Float(source.width)
-		Local v0:Float=(image.sourceY[frame]+top-oy)/Float(source.height)
-		Local u1:Float=(image.sourceX[frame]+right-ox)/Float(source.width)
-		Local v1:Float=(image.sourceY[frame]+bottom-oy)/Float(source.height)
-		Quad(native,x0,y0,x1,y1,x+state.originX,y+state.originY,u0,v0,u1,v1)
+
+		If sw <= 0 Or sh <= 0 Or width = 0 Or height = 0 Then
+			Return
+		End If
+
+		If sx < 0 Or sy < 0 Or sx + sw > image.width Or sy + sh > image.height Then
+			Throw "Max2D: image source rectangle out of bounds"
+		End If
+
+		image.CheckIndex(frame)
+		Local left:Float = sx, top:Float = sy, right:Float = sx + sw, bottom:Float = sy + sh
+		Local x0:Float = -hx, y0:Float = -hy, x1:Float = width - hx, y1:Float = height - hy
+		Local ox:Int, oy:Int
+		Local trim:TImageTrim = image.Trim(frame)
+		If trim Then
+			ox = trim.x
+			oy = trim.y
+			left = Max(left, Float(ox))
+			top = Max(top, Float(oy))
+			right = Min(right, Float(ox + trim.width))
+			bottom = Min(bottom, Float(oy + trim.height))
+			If right <= left Or bottom <= top Then
+				Return
+			End If
+
+			x0 = -hx + (left - sx) * width / sw
+			y0 = -hy + (top - sy) * height / sh
+			x1 = -hx + (right - sx) * width / sw
+			y1 = -hy + (bottom - sy) * height / sh
+		End If
+
+		Local native:TImageFrame = image.Frame(frame, Self)
+		Local source:TImageSource = image.sources[frame]
+		Local u0:Float = (image.sourceX[frame] + left - ox) / Float(source.width)
+		Local v0:Float = (image.sourceY[frame] + top - oy) / Float(source.height)
+		Local u1:Float = (image.sourceX[frame] + right - ox) / Float(source.width)
+		Local v1:Float = (image.sourceY[frame] + bottom - oy) / Float(source.height)
+		Quad(native, x0, y0, x1, y1, x + state.originX, y + state.originY, u0, v0, u1, v1)
 	End Method
 
 	Rem
@@ -1019,7 +1151,9 @@ Type TMax2DGraphics Extends TGraphics
 	param: Zero-based image frame index.
 	End Rem
 	Method DrawImage(image:TImage, x:Float, y:Float, frame:Int = 0)
-		If image Then DrawImageRegion(image,x,y,image.width,image.height,0,0,image.width,image.height,image.handle_x,image.handle_y,frame)
+		If image Then
+			DrawImageRegion(image, x, y, image.width, image.height, 0, 0, image.width, image.height, image.handle_x, image.handle_y, frame)
+		End If
 	End Method
 
 	Rem
@@ -1029,41 +1163,51 @@ Type TMax2DGraphics Extends TGraphics
 	param: Vertical native-pixel coordinate.
 	End Rem
 	Method DrawPixmap(pixmap:TPixmap, x:Int, y:Int)
-		If Not pixmap Then Return
+		If Not pixmap Then
+			Return
+		End If
+
 		context.Flush()
 		Local rgba:TPixmap = pixmap
-		If rgba.format <> PF_RGBA8888 Then rgba = rgba.Convert(PF_RGBA8888)
+		If rgba.format <> PF_RGBA8888 Then
+			rgba = rgba.Convert(PF_RGBA8888)
+		End If
+
 		Local image:TImage = context.uploadImage
 		If Not image Or image.width <> rgba.width Or image.height <> rgba.height Then
-			If image Then image.ReleaseFrames()
+			If image Then
+				image.ReleaseFrames()
+			End If
+
 			image = TImage.FromPixmap(rgba, DYNAMICIMAGE)
 			context.uploadImage = image
 		Else
 			Local source:TImageSource = image.sources[0]
-			source.pixmap.Paste(rgba,0,0)
-			source.Changed(0,0,image.width,image.height)
+			source.pixmap.Paste(rgba, 0, 0)
+			source.Changed(0, 0, image.width, image.height)
 		End If
 		' Pixel transfers address the complete output surface, like readbacks.
 		' Use a temporary view so neither target-local clipping nor layout is changed.
-		Local originalView:TMax2DView=context.view
-		Local originalState:TMax2DState=state
-		context.view=New TMax2DView
-		context.view.presentation=VIRTUAL_NATIVE
-		context.view.Reset(context.pixelWidth,context.pixelHeight)
-		state=New TMax2DState
-		state.blend=SOLIDBLEND
+		Local originalView:TMax2DView = context.view
+		Local originalState:TMax2DState = state
+		context.view = New TMax2DView
+		context.view.presentation = VIRTUAL_NATIVE
+		context.view.Reset(context.pixelWidth, context.pixelHeight)
+		state = New TMax2DState
+		state.blend = SOLIDBLEND
 		Try
 			context.ApplyView()
-			DrawImage(image,x,y)
+			DrawImage(image, x, y)
 			context.Flush()
 		Catch error:Object
-			state=originalState
-			context.view=originalView
+			state = originalState
+			context.view = originalView
 			context.ApplyView()
 			Throw error
 		End Try
-		state=originalState
-		context.view=originalView
+
+		state = originalState
+		context.view = originalView
 		context.ApplyView()
 	End Method
 

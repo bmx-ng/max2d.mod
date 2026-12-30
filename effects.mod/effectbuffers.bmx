@@ -4,7 +4,7 @@ about: Prepare allocates and materializes a complete layout. Repeating the same 
 End Rem
 Type TMax2DEffectBuffers
 	Private
-	Field chainState:TLayerDrawingState=New TLayerDrawingState
+	Field chainState:TLayerDrawingState = New TLayerDrawingState
 	Field owner:TMax2DContext
 	Field images:TRenderImage[]
 	Field levels:TRenderImage[]
@@ -25,16 +25,33 @@ Type TMax2DEffectBuffers
 	Method Prepare(width:Int, height:Int, imageCount:Int = 2, reductionLevels:Int = -1, pixelFormat:Int = PF_RGBA8888)
 		Local context:TMax2DContext = TMax2DGraphics.Current().context
 		context.CheckOpen()
-		If width <= 0 Or height <= 0 Or imageCount < 1 Or reductionLevels < -1 Then Throw "Max2D Effects: invalid buffer layout"
-		If owner And owner <> context And Not owner.closed Then Throw "Max2D Effects: release buffers before changing live contexts"
-		If owner = context And Self.width = width And Self.height = height And images.Length = imageCount And reductionCount = reductionLevels And format = pixelFormat Then Return
+		If width <= 0 Or height <= 0 Or imageCount < 1 Or reductionLevels < -1 Then
+			Throw "Max2D Effects: invalid buffer layout"
+		End If
+
+		If owner And owner <> context And Not owner.closed Then
+			Throw "Max2D Effects: release buffers before changing live contexts"
+		End If
+
+		If owner = context And Self.width = width And Self.height = height And images.Length = imageCount And reductionCount = reductionLevels And format = pixelFormat Then
+			Return
+		End If
+
 		CheckNotSelected()
 		Local w:Int = width, h:Int = height
-		If Not Max2DSupportsRenderImage(w, h, FILTEREDIMAGE, pixelFormat) Then Throw "Max2D Effects: unsupported full-size buffer"
+		If Not Max2DSupportsRenderImage(w, h, FILTEREDIMAGE, pixelFormat) Then
+			Throw "Max2D Effects: unsupported full-size buffer"
+		End If
+
 		For Local i:Int = 0 Until reductionLevels
-			If w = 1 And h = 1 Then Throw "Max2D Effects: too many blur reduction levels"
-			w = w/2+w Mod 2; h = h/2+h Mod 2
-			If Not Max2DSupportsRenderImage(w, h, FILTEREDIMAGE, pixelFormat) Then Throw "Max2D Effects: unsupported blur buffer"
+			If w = 1 And h = 1 Then
+				Throw "Max2D Effects: too many blur reduction levels"
+			End If
+
+			w = w / 2 + w Mod 2; h = h / 2 + h Mod 2
+			If Not Max2DSupportsRenderImage(w, h, FILTEREDIMAGE, pixelFormat) Then
+				Throw "Max2D Effects: unsupported blur buffer"
+			End If
 		Next
 		' Keep allocated images in an object across exception unwinding.
 		Local candidate:TMax2DEffectBuffers = New TMax2DEffectBuffers
@@ -44,6 +61,7 @@ Type TMax2DEffectBuffers
 			candidate.Release()
 			Throw error
 		End Try
+
 		Self.Release()
 		owner = candidate.owner
 		images = candidate.images
@@ -61,7 +79,10 @@ Type TMax2DEffectBuffers
 	End Rem
 	Method Image:TRenderImage(index:Int)
 		CheckCurrent()
-		If index < 0 Or index >= images.Length Then Throw "Max2D Effects: buffer index outside layout"
+		If index < 0 Or index >= images.Length Then
+			Throw "Max2D Effects: buffer index outside layout"
+		End If
+
 		Return images[index]
 	End Method
 
@@ -77,7 +98,10 @@ Type TMax2DEffectBuffers
 	Method ApplyChain:TRenderImage(source:TRenderImage, destinationIndex:Int, effects:TMax2DImageEffect[], scratchIndex:Int = 1)
 		Local destination:TRenderImage = Image(destinationIndex)
 		Local scratch:TRenderImage
-		If effects.Length > 1 Then scratch = Image(scratchIndex)
+		If effects.Length > 1 Then
+			scratch = Image(scratchIndex)
+		End If
+
 		ApplyLayerEffectsInternal(source, destination, effects, scratch, chainState)
 		Return destination
 	End Method
@@ -92,8 +116,14 @@ Type TMax2DEffectBuffers
 	End Rem
 	Method ApplyBlur:TRenderImage(source:TRenderImage, destinationIndex:Int, blur:TMax2DScaledBlur)
 		Local destination:TRenderImage = Image(destinationIndex)
-		If Not blurScratch Then Throw "Max2D Effects: prepare blur storage before applying blur"
-		If Not blur Then Throw "Max2D Effects: blur description is null"
+		If Not blurScratch Then
+			Throw "Max2D Effects: prepare blur storage before applying blur"
+		End If
+
+		If Not blur Then
+			Throw "Max2D Effects: blur description is null"
+		End If
+
 		blur.Apply(source, destination, levels, blurScratch)
 		Return destination
 	End Method
@@ -105,39 +135,63 @@ Type TMax2DEffectBuffers
 	Method Release()
 		CheckNotSelected()
 		For Local image:TRenderImage = EachIn images
-			If image Then image.ReleaseFrames()
+			If image Then
+				image.ReleaseFrames()
+			End If
 		Next
+
 		For Local image:TRenderImage = EachIn levels
-			If image Then image.ReleaseFrames()
+			If image Then
+				image.ReleaseFrames()
+			End If
 		Next
-		If blurScratch Then blurScratch.ReleaseFrames()
+
+		If blurScratch Then
+			blurScratch.ReleaseFrames()
+		End If
+
 		images = Null; levels = Null; blurScratch = Null; owner = Null
 		width = 0; height = 0; format = 0; reductionCount = -1
 	End Method
 
 	Private
 	Method CheckCurrent()
-		If Not owner Then Throw "Max2D Effects: buffers have not been prepared"
+		If Not owner Then
+			Throw "Max2D Effects: buffers have not been prepared"
+		End If
+
 		owner.CheckOpen()
-		If TMax2DGraphics.Current().context <> owner Then Throw "Max2D Effects: buffers belong to another context"
+		If TMax2DGraphics.Current().context <> owner Then
+			Throw "Max2D Effects: buffers belong to another context"
+		End If
 	End Method
 
 	Method CheckNotSelected()
-		If Not owner Or owner.closed Or Not owner.target Then Return
+		If Not owner Or owner.closed Or Not owner.target Then
+			Return
+		End If
+
 		For Local image:TRenderImage = EachIn images
 			CheckImageNotSelected(image)
 		Next
+
 		For Local image:TRenderImage = EachIn levels
 			CheckImageNotSelected(image)
 		Next
+
 		CheckImageNotSelected(blurScratch)
 	End Method
 
 	Method CheckImageNotSelected(image:TRenderImage)
-		If Not image Then Return
+		If Not image Then
+			Return
+		End If
+
 		For Local source:TImageSource = EachIn image.sources
 			For Local frame:TImageFrame = EachIn source.frames
-				If frame = owner.target Then Throw "Max2D Effects: deselect owned buffers before release or resize"
+				If frame = owner.target Then
+					Throw "Max2D Effects: deselect owned buffers before release or resize"
+				End If
 			Next
 		Next
 	End Method
@@ -150,12 +204,14 @@ Type TMax2DEffectBuffers
 			images[i] = CreateRenderImage(UInt(width), UInt(height), FILTEREDIMAGE, pixelFormat)
 			images[i].Frame(0, TMax2DGraphics.Current())
 		Next
+
 		Local w:Int = width, h:Int = height
 		For Local i:Int = 0 Until reductionLevels
-			w = w/2+w Mod 2; h = h/2+h Mod 2
+			w = w / 2 + w Mod 2; h = h / 2 + h Mod 2
 			levels[i] = CreateRenderImage(UInt(w), UInt(h), FILTEREDIMAGE, pixelFormat)
 			levels[i].Frame(0, TMax2DGraphics.Current())
 		Next
+
 		If reductionLevels >= 0 Then
 			blurScratch = CreateRenderImage(UInt(w), UInt(h), FILTEREDIMAGE, pixelFormat)
 			blurScratch.Frame(0, TMax2DGraphics.Current())

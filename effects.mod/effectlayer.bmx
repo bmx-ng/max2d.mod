@@ -1,23 +1,28 @@
 Private
 ' Handles and entries remain one-shot; only inactive drawing storage is reused.
 Type TEffectLayerCaptureScope Extends TMax2DStateScope
- Field original:TMax2DState
- Method Close() Override
-  Local owner:TMax2DGraphics=canvas
-  Local restore:Int=owner And entry And entry.active And Not owner.context.closed
-  Local snapshot:TMax2DState
-  If restore Then snapshot=entry.state
-  Try
-   Super.Close()
-  Finally
-   If restore And owner.state=snapshot Then
-    snapshot.CopyTo(original)
-    owner.state=original
-   End If
-   original=Null
-  End Try
- End Method
+	Field original:TMax2DState
+	Method Close() Override
+		Local owner:TMax2DGraphics = canvas
+		Local restore:Int = owner And entry And entry.active And Not owner.context.closed
+		Local snapshot:TMax2DState
+		If restore Then
+			snapshot = entry.state
+		End If
+
+		Try
+			Super.Close()
+		Finally
+			If restore And owner.state = snapshot Then
+				snapshot.CopyTo(original)
+				owner.state = original
+			End If
+
+			original = Null
+		End Try
+	End Method
 End Type
+
 Public
 
 Rem
@@ -27,8 +32,8 @@ End Rem
 Type TMax2DEffectLayer
 	Private
 	Field buffers:TMax2DEffectBuffers = New TMax2DEffectBuffers
-	Field savedState:TMax2DState=New TMax2DState
-	Field drawState:TMax2DState=New TMax2DState
+	Field savedState:TMax2DState = New TMax2DState
+	Field drawState:TMax2DState = New TMax2DState
 	Field capture:TMax2DStateScope
 	Field logicalWidth:Int, logicalHeight:Int
 	Field padLeft:Int, padTop:Int
@@ -49,9 +54,15 @@ Type TMax2DEffectLayer
 	End Rem
 	Method Prepare(width:Int, height:Int, left:Int = 0, top:Int = 0, right:Int = 0, bottom:Int = 0, resolutionScale:Int = 1, pixelFormat:Int = PF_RGBA8888)
 		CheckNotCapturing()
-		If width <= 0 Or height <= 0 Or left < 0 Or top < 0 Or right < 0 Or bottom < 0 Or resolutionScale < 1 Then Throw "Max2D Effects: invalid layer layout"
+		If width <= 0 Or height <= 0 Or left < 0 Or top < 0 Or right < 0 Or bottom < 0 Or resolutionScale < 1 Then
+			Throw "Max2D Effects: invalid layer layout"
+		End If
+
 		Local w:Long = Long(width) + left + right, h:Long = Long(height) + top + bottom
-		If w > 2147483647:Long / resolutionScale Or h > 2147483647:Long / resolutionScale Then Throw "Max2D Effects: layer dimensions overflow"
+		If w > 2147483647:Long / resolutionScale Or h > 2147483647:Long / resolutionScale Then
+			Throw "Max2D Effects: layer dimensions overflow"
+		End If
+
 		buffers.Prepare(Int(w * resolutionScale), Int(h * resolutionScale), 1, -1, pixelFormat)
 		logicalWidth = Int(w); logicalHeight = Int(h)
 		padLeft = left; padTop = top; scale = resolutionScale
@@ -66,22 +77,22 @@ Type TMax2DEffectLayer
 	Method Capture:TMax2DStateScope(clear:Int = True)
 		CheckNotCapturing()
 		Local image:TRenderImage = buffers.Image(0)
-		Local owner:TMax2DGraphics=TMax2DGraphics.Current()
-		Local scope:TEffectLayerCaptureScope=New TEffectLayerCaptureScope
-		scope.canvas=owner;scope.original=owner.state
-		scope.entry=New TMax2DSavedState
-		scope.entry.state=savedState
+		Local owner:TMax2DGraphics = TMax2DGraphics.Current()
+		Local scope:TEffectLayerCaptureScope = New TEffectLayerCaptureScope
+		scope.canvas = owner;scope.original = owner.state
+		scope.entry = New TMax2DSavedState
+		scope.entry.state = savedState
 		owner.CaptureState(scope.entry)
-		savedState=scope.entry.state
-		scope.entry.active=True;scope.entry.scoped=True
+		savedState = scope.entry.state
+		scope.entry.active = True;scope.entry.scoped = True
 		owner.saved.AddLast(scope.entry)
-		capture=scope
+		capture = scope
 		' Capture establishes all drawing settings except inherited clear/line
 		' settings and font. Keep the caller state (including its camera) intact.
-		drawState.lineWidth=owner.state.lineWidth
-		drawState.clsRed=owner.state.clsRed;drawState.clsGreen=owner.state.clsGreen;drawState.clsBlue=owner.state.clsBlue
-		drawState.clsAlpha=owner.state.clsAlpha;drawState.clsByteAlpha=owner.state.clsByteAlpha
-		owner.state=drawState
+		drawState.lineWidth = owner.state.lineWidth
+		drawState.clsRed = owner.state.clsRed;drawState.clsGreen = owner.state.clsGreen;drawState.clsBlue = owner.state.clsBlue
+		drawState.clsAlpha = owner.state.clsAlpha;drawState.clsByteAlpha = owner.state.clsByteAlpha
+		owner.state = drawState
 		Try
 			SetRenderImage(image)
 			SetVirtualResolution(logicalWidth, logicalHeight)
@@ -102,6 +113,7 @@ Type TMax2DEffectLayer
 			capture.Close()
 			Throw error
 		End Try
+
 		Return capture
 	End Method
 
@@ -124,8 +136,14 @@ Type TMax2DEffectLayer
 	Method Draw(x:Float, y:Float, result:TImage = Null)
 		CheckNotCapturing()
 		Local source:TRenderImage = buffers.Image(0)
-		If Not result Then result = source
-		If result.width <> source.width Or result.height <> source.height Then Throw "Max2D Effects: layer result dimensions must match its image"
+		If Not result Then
+			result = source
+		End If
+
+		If result.width <> source.width Or result.height <> source.height Then
+			Throw "Max2D Effects: layer result dimensions must match its image"
+		End If
+
 		DrawSubImageRect(result, x, y, logicalWidth, logicalHeight, 0, 0, result.width, result.height, padLeft * scale, padTop * scale)
 	End Method
 
@@ -141,7 +159,12 @@ Type TMax2DEffectLayer
 
 	Private
 	Method CheckNotCapturing()
-		If capture And capture.canvas And capture.canvas.context.closed Then capture.Close()
-		If capture And capture.entry And capture.entry.active Then Throw "Max2D Effects: close layer capture before reuse or release"
+		If capture And capture.canvas And capture.canvas.context.closed Then
+			capture.Close()
+		End If
+
+		If capture And capture.entry And capture.entry.active Then
+			Throw "Max2D Effects: close layer capture before reuse or release"
+		End If
 	End Method
 End Type

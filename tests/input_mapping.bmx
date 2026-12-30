@@ -45,6 +45,32 @@ Local invalid:TMax2DInputMapping=TMax2DInputMapping.Create(view,0,0,0,0)
 Check(Not invalid.WindowToVirtual(20,20,x,y),"Unavailable window dimensions")
 Near(x,0); Near(y,0)
 
+' Input through an offset parent, child letterbox and a second nested view.
+Local child:TMax2DView=New TMax2DView
+child.Reset(40,20)
+child.presentation=VIRTUAL_LETTERBOX
+Local embedded:TMax2DInputMapping=TMax2DInputMapping.Embedded(child,mapping,20,10,80,60,400,300)
+Check(embedded.WindowToVirtual(100,150,x,y),"Child scene")
+Near(x,10); Near(y,5)
+Check(Not embedded.WindowToVirtual(100,120,x,y),"Child bar")
+Near(y,-1)
+Check(embedded.ParentToVirtual(40,30,x,y),"Parent point")
+Near(x,10); Near(y,5)
+embedded.VirtualToWindow(10,5,wx,wy)
+Near(wx,100); Near(wy,150)
+embedded.WindowDeltaToVirtual(25,-10,x,y)
+Near(x,5); Near(y,-2)
+embedded.ParentDeltaToVirtual(10,-4,x,y)
+Near(x,5); Near(y,-2)
+embedded.VirtualToNative(10,5,x,y)
+Near(x,100); Near(y,100)
+Local nested:TMax2DInputMapping=TMax2DInputMapping.Embedded(child,embedded,5,2,20,10,200,100)
+Check(nested.WindowToVirtual(100,150,x,y),"Grandchild scene")
+Near(x,10); Near(y,6)
+nested.VirtualToWindow(x,y,wx,wy)
+Near(wx,100); Near(wy,150)
+Check(Not nested.WindowToVirtual(10,20,x,y),"Outside ancestor")
+
 Local state:TMax2DState=New TMax2DState
 state.originX=5; state.originY=7
 state.rotation=90; state.scaleX=2; state.scaleY=-3; state.Transform()
