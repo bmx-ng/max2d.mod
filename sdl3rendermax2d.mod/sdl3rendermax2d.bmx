@@ -36,6 +36,13 @@ Rem
 bbdoc: Max2D rendering context implemented with the SDL3 renderer API.
 End Rem
 Type TSDLRenderContext Extends TMax2DContext
+	Method RendererCapabilities:TMax2DRendererCapabilities() Override
+		Local caps:TMax2DRendererCapabilities=Super.RendererCapabilities()
+		caps.backend="sdlrenderer"
+		caps.driver=String.FromUTF8String(m2d_sdl_renderer_name(renderer.rendererPtr))
+		Return caps
+	End Method
+
 
 	Rem
 	bbdoc: SDL renderer used by this graphics context.
@@ -192,7 +199,7 @@ Type TSDLRenderContext Extends TMax2DContext
 			' Software renderers may have no controllable display synchronization.
 			If renderer.SetVSync(interval) Then sync = interval
 		End If
-		Require(renderer.Present())
+		If Not renderer.Present() Then DeviceLost("Max2D SDL3: "+SDL_GetError())
 		Return True
 	End Method
 
@@ -386,6 +393,19 @@ Type TSDLRenderMax2DDriver Extends TMax2DDriver
 		If flags & (SDL_GRAPHICS_GL|SDL_GRAPHICS_GPU) Then Throw "Max2D SDL3 Renderer: OpenGL/GPU context flags are unsupported"
 		Local graphics:TSDLGraphics = SDLGraphicsDriver().CreateGraphics(width,height,depth,hertz,flags,x,y)
 		If Not graphics Then Return Null
+		Return WrapRenderer(graphics)
+	End Method
+
+	Method ReopenContext:TMax2DContext(host:TGraphics) Override
+		Local graphics:TSDLGraphics=TSDLGraphics(host)
+		If graphics._context.renderer Then graphics._context.renderer.Destroy()
+		graphics._context.renderer=TSDLRenderer.Create(graphics._context.window)
+		If Not graphics._context.renderer Then Throw "Max2D SDL renderer: "+SDL_GetError()
+		Return WrapRenderer(graphics)
+	End Method
+
+	Private
+	Method WrapRenderer:TMax2DContext(graphics:TSDLGraphics)
 		Local context:TSDLRenderContext = New TSDLRenderContext
 		context.graphics = graphics
 		context.renderer = graphics._context.renderer
@@ -393,6 +413,7 @@ Type TSDLRenderMax2DDriver Extends TMax2DDriver
 		If Not context.mask Then context.maskUnavailableReason = SDL_GetError()
 		Return context
 	End Method
+	Public
 
 	Rem
 	bbdoc: Returns the renderer's descriptive name.

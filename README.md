@@ -87,11 +87,13 @@ Select one backend with the application's `Framework` line. Each imports
 | --- | --- |
 | `Max2D.GLMax2D` | Desktop OpenGL through BRL.GLGraphics on macOS, Windows and Linux/X11. Requires OpenGL 2.1, GLSL 1.20 and framebuffer-object support. |
 | `Max2D.SDL3RenderMax2D` | SDL's renderer API on macOS, Windows and Linux, with SDL choosing an available rendering driver. |
+| `Max2D.SDL3GLMax2D` | Desktop OpenGL with SDL3 window management and input. Select `SDLGLMax2DDriver()` explicitly before opening a window. |
 | `Max2D.SDL3GPUMax2D` | Direct use of SDL's GPU API through Metal, Vulkan or Direct3D 12, subject to platform and device support. |
 | `Max2D.D3D9Max2D` | Native Direct3D9 rendering on Windows. |
 | `Max2D.D3D11Max2D` | Native Direct3D11 rendering on Windows. |
+| `Max2D.SDL3D3D11Max2D` | Native Direct3D 11 in SDL3 windows on Windows. Select `SDLD3D11Max2DDriver()` before opening a window. |
 
-The two SDL3 backends are separate implementations. Selecting a renderer called
+The SDL3 backends are separate implementations. Selecting a renderer called
 `gpu` within SDL_Renderer still uses `Max2D.SDL3RenderMax2D`; it does not switch to
 the direct GPU backend. See [the SDL GPU guide](docs/sdl-gpu.md) for choosing between
 them and checking device availability.
@@ -109,6 +111,8 @@ Backend guides: [OpenGL](docs/opengl-backend.md), [D3D9](docs/d3d9.md),
 - Use `SetVirtualResolution(320, 180, VIRTUAL_LETTERBOX)` for a fixed canvas with
   aspect-preserving bars, or `VIRTUAL_INTEGER` for whole-number scaling when it fits.
 - Draw native-resolution overlays independently of a virtual scene.
+- Embed [independent viewports](docs/drawing-guide.md#embedded-viewports)
+  with per-view resolution, input mapping and native text overlays.
 - Save and restore drawing state manually with `PushMax2DState`/`PopMax2DState`,
   or automatically with `ScopedMax2DState()` in a `Using` block.
 - Switch between windowed, borderless and exclusive fullscreen where supported.
@@ -284,8 +288,8 @@ snowfall and background image loading.
 Query the active context before relying on optional features:
 `Max2DSupportsBlend`, `Max2DSupportsImageFlags`, `Max2DTextureDataSupport`,
 `Max2DSupportsFullscreen` and `Max2DSupportsBorderlessFullscreen`.
-Use `Max2DStats` to inspect rendering counters and diagnose batching, upload and
-readback costs. See [capabilities and statistics](docs/rendering-diagnostics.md).
+Use `Max2DRendererCapabilities()` to check enabled features and
+`CaptureMax2DRenderStats()` to compare submissions, native draws and upload costs across drivers. See [capabilities and statistics](docs/rendering-diagnostics.md).
 
 Some choices affect which backend or asset workflow you need:
 

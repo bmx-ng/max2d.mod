@@ -263,7 +263,7 @@ int m2d9_view(M2D9 *c,int width,int height,int ox,int oy,int vw,int vh,float sx,
     c->clip.bottom=h?clamp(oy+(int)ceil((y+h)*sy),oy,oy+vh):c->clip.top;
     return 1;
 }
-int m2d9_submit(M2D9 *c,M2D9Texture *dest,M2D9Texture *t,int blend,const float *v,int count){
+int m2d9_submit(M2D9 *c,M2D9Texture *dest,M2D9Texture *t,int blend,const float *v,int count,long long *metrics){
     if(c->clip.right<=c->clip.left||c->clip.bottom<=c->clip.top)return 1;
     if(!bindTarget(c,dest))return 0;
     int generated=0;
@@ -360,6 +360,7 @@ int m2d9_submit(M2D9 *c,M2D9Texture *dest,M2D9Texture *t,int blend,const float *
         memcpy(o.color,v+2,4*sizeof(float));o.screen[0]=o.x;o.screen[1]=o.y;
         o.u=t?(c->effect?v[6]:v[6]*t->width/t->allocatedWidth):0;o.v=t?(c->effect?v[7]:v[7]*t->height/t->allocatedHeight):0;}
     TRY(d->BeginScene());
+    if(metrics){metrics[0]++;metrics[1]+=vertices.size()*sizeof(M2D9Vertex);}
     HRESULT draw=d->DrawPrimitiveUP(D3DPT_TRIANGLELIST,count/3,vertices.data(),sizeof(M2D9Vertex));
     HRESULT end=d->EndScene();
     if(!check(draw,"DrawPrimitiveUP")||!check(end,"EndScene"))return 0;
@@ -379,7 +380,7 @@ int m2d9_clear(M2D9 *c,M2D9Texture *dest,int bars,int r,int g,int b,float a,int 
         for(int i=0;i<6;++i){float *p=v+i*8;p[0]=positions[i*2];p[1]=positions[i*2+1];p[2]=r/255.f;p[3]=g/255.f;p[4]=b/255.f;p[5]=a;p[6]=p[7]=0;}
         auto effect=c->effect;auto package=c->package;int base=c->effectBaseLevel;
         c->effect=nullptr;c->package=nullptr;c->effectBaseLevel=0;
-        int result=m2d9_submit(c,dest,nullptr,2,v,6);
+        int result=m2d9_submit(c,dest,nullptr,2,v,6,nullptr);
         c->effect=effect;c->package=package;c->effectBaseLevel=base;
         return result;
     }

@@ -40,6 +40,10 @@ Type TScalableTextLayout Extends TTextLayout
 	End Rem
 	Field font:TScalableImageFont
 
+	Method CachePayloadBytes:Long() Override
+		Return Super.CachePayloadBytes()+12*Long(glyphs.Length)
+	End Method
+
 	Rem
 	bbdoc: Draws text with glyph rasters suited to the current drawing density.
 	param: Drawing canvas whose state and rendering context are used.
@@ -63,6 +67,11 @@ Type TScalableTextLayout Extends TTextLayout
 		Local alpha:Float=canvas.state.alpha
 		Try
 			Local raster:TFontRaster=font.Raster(font.DrawingDensity(canvas))
+			Local run:TTextGeometryRun
+			If canvas.context.textGeometry Then
+				run=canvas.context.textGeometry.Find(Self,canvas,x,y,raster.atlas,raster.density,font.pixelAligned,colors,colorOffset)
+				If run And run.ready Then Return
+			End If
 			Local state:TMax2DState=canvas.state
 			Local a:Double,b:Double,c:Double,d:Double
 			Local tx:Double,ty:Double
@@ -94,12 +103,17 @@ Type TScalableTextLayout Extends TTextLayout
 				If colors Then TTextPaint.Apply(canvas.state,colors[colorOffset+glyphIndex],red,green,blue,alpha)
 				Local glyph:TImageGlyph=raster.Glyph(item.index)
 				Local image:TImage=glyph.image
-				If Not image Then Continue
+				If Not image Then
+					If run Then run.Discard()
+					run=Null
+					Continue
+				End If
 				Local frame:TImageFrame=image.Frame(0,canvas)
 				Local source:TImageSource=image.sources[0]
 				Local u:Float=image.sourceX[0]/Float(source.width),v:Float=image.sourceY[0]/Float(source.height)
 				Local gx:Float=item.baselineX+glyph.x/Float(raster.density)-canvas.state.handleX
 				Local gy:Float=item.baselineY+glyph.y/Float(raster.density)-canvas.state.handleY
+				Local localX:Float=gx,localY:Float=gy
 				If align Then
 					Local px:Double=a*gx+tx
 					Local py:Double=d*gy+ty
@@ -108,7 +122,9 @@ Type TScalableTextLayout Extends TTextLayout
 				End If
 				canvas.Quad(frame,gx,gy,gx+image.width/Float(raster.density),gy+image.height/Float(raster.density),..
 					x+canvas.state.originX,y+canvas.state.originY,u,v,u+image.width/Float(source.width),v+image.height/Float(source.height))
+				If run Then run.Record(canvas.context,glyphIndex,source,raster.atlas,localX,localY,image.width/Float(raster.density),image.height/Float(raster.density))
 			Next
+			If run Then run.Commit(canvas.context)
 		Catch error:Object
 			canvas.state.red=red;canvas.state.green=green;canvas.state.blue=blue;canvas.state.alpha=alpha
 			Throw error
@@ -159,6 +175,7 @@ Type TFontRaster
 	bbdoc: Number of glyphs rasterized instead of retrieved from cache.
 	End Rem
 	Field glyphBuilds:Long
+	Field glyphUsage:TMax2DCacheUsage=New TMax2DCacheUsage(Max2DGlyphCache)
 
 	Rem
 	bbdoc: Creates a rasterizer from font bytes at a logical size and pixel density.
@@ -197,6 +214,7 @@ Type TFontRaster
 		If smooth Then flags=FILTEREDIMAGE
 		atlas=TTextureAtlas.Create(512,flags,1,PF_A8)
 		glyphs.Clear()
+		glyphUsage.Clear()
 	End Method
 
 	Rem
@@ -206,7 +224,9 @@ Type TFontRaster
 	Method Glyph:TImageGlyph(index:Int)
 		Local key:String=String(index)
 		Local cached:TImageGlyph=TImageGlyph(glyphs.ValueForKey(key))
+		Max2DGlyphCache.Lookup(cached<>Null)
 		If cached Then Return cached
+		Local before:Long=atlas.storageBytes
 		Local loadFlags:Int=FT_LOAD_RENDER
 		If Not smooth Then loadFlags:|FT_LOAD_MONOCHROME
 		If FT_Load_Glyph(face,UInt(index),loadFlags) Then Throw "Max2D scalable font: cannot render glyph "+index
@@ -239,6 +259,7 @@ Type TFontRaster
 			cached.h=h+2
 		End If
 		glyphs.Insert(key,cached)
+		glyphUsage.Change(1,atlas.storageBytes-before)
 		glyphBuilds:+1
 		Return cached
 	End Method
@@ -563,6 +584,7 @@ Type TScalableImageFont Extends TImageFont
 	End Rem
  Method Layout:TTextLayout(text:String) Override
   Local cached:TTextLayout=FindCachedLayout(text)
+  Max2DLayoutCache.Lookup(cached<>Null)
   If cached Then Return cached
   Local result:TScalableTextLayout=New TScalableTextLayout
   result.font=Self

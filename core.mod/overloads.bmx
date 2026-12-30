@@ -5,8 +5,8 @@ bbdoc: Draws a point using the current colour, blend mode and transform.
 param: Horizontal drawing position before the active transforms.
 param: Vertical drawing position before the active transforms.
 End Rem
-Function Plot(x:Double,y:Double)
-	Plot(Float(x),Float(y))
+Function Plot(x:Double, y:Double)
+	Plot(Float(x), Float(y))
 End Function
 
 Rem
@@ -16,8 +16,8 @@ param: Vertical drawing position before the active transforms.
 param: Destination width in local drawing units.
 param: Destination height in local drawing units.
 End Rem
-Function DrawRect(x:Double,y:Double,width:Double,height:Double)
-	DrawRect(Float(x),Float(y),Float(width),Float(height))
+Function DrawRect(x:Double, y:Double, width:Double, height:Double)
+	DrawRect(Float(x), Float(y), Float(width), Float(height))
 End Function
 
 Rem
@@ -28,8 +28,8 @@ param: Horizontal coordinate of the second endpoint.
 param: Vertical coordinate of the second endpoint.
 param: Whether to include the line's final pixel.
 End Rem
-Function DrawLine(x:Double,y:Double,x2:Double,y2:Double,draw_last_pixel:Int = True)
-	DrawLine(Float(x),Float(y),Float(x2),Float(y2),draw_last_pixel)
+Function DrawLine(x:Double, y:Double, x2:Double, y2:Double, draw_last_pixel:Int = True)
+	DrawLine(Float(x), Float(y), Float(x2), Float(y2), draw_last_pixel)
 End Function
 
 Rem
@@ -39,8 +39,8 @@ param: Vertical drawing position before the active transforms.
 param: Destination width in local drawing units.
 param: Destination height in local drawing units.
 End Rem
-Function DrawOval(x:Double,y:Double,width:Double,height:Double)
-	DrawOval(Float(x),Float(y),Float(width),Float(height))
+Function DrawOval(x:Double, y:Double, width:Double, height:Double)
+	DrawOval(Float(x), Float(y), Float(width), Float(height))
 End Function
 
 Rem
@@ -50,8 +50,8 @@ param: Horizontal drawing position before the active transforms.
 param: Vertical drawing position before the active transforms.
 param: Zero-based image frame index.
 End Rem
-Function DrawImage(image:TImage,x:Double,y:Double,frame:Int=0)
-	DrawImage(image,Float(x),Float(y),frame)
+Function DrawImage(image:TImage, x:Double, y:Double, frame:Int = 0)
+	DrawImage(image, Float(x), Float(y), frame)
 End Function
 
 Rem
@@ -63,8 +63,8 @@ param: Destination width in local drawing units.
 param: Destination height in local drawing units.
 param: Zero-based image frame index.
 End Rem
-Function DrawImageRect(image:TImage,x:Double,y:Double,width:Double,height:Double,frame:Int=0)
-	DrawImageRect(image,Float(x),Float(y),Float(width),Float(height),frame)
+Function DrawImageRect(image:TImage, x:Double, y:Double, width:Double, height:Double, frame:Int = 0)
+	DrawImageRect(image, Float(x), Float(y), Float(width), Float(height), frame)
 End Function
 
 Rem
@@ -82,8 +82,8 @@ param: Horizontal handle offset within the source rectangle.
 param: Vertical handle offset within the source rectangle.
 param: Zero-based image frame index.
 End Rem
-Function DrawSubImageRect(image:TImage,x:Double,y:Double,width:Double,height:Double,sx:Double,sy:Double,swidth:Double,sheight:Double,hx:Double=0,hy:Double=0,frame:Int=0)
-	DrawSubImageRect(image,Float(x),Float(y),Float(width),Float(height),Float(sx),Float(sy),Float(swidth),Float(sheight),Float(hx),Float(hy),frame)
+Function DrawSubImageRect(image:TImage, x:Double, y:Double, width:Double, height:Double, sx:Double, sy:Double, swidth:Double, sheight:Double, hx:Double = 0, hy:Double = 0, frame:Int = 0)
+	DrawSubImageRect(image, Float(x), Float(y), Float(width), Float(height), Float(sx), Float(sy), Float(swidth), Float(sheight), Float(hx), Float(hy), frame)
 End Function
 
 Rem
@@ -107,8 +107,8 @@ bbdoc: Sets the drawing origin offset.
 param: Horizontal drawing-origin offset.
 param: Vertical drawing-origin offset.
 End Rem
-Function SetOrigin(x:Double,y:Double)
-	SetOrigin(Float(x),Float(y))
+Function SetOrigin(x:Double, y:Double)
+	SetOrigin(Float(x), Float(y))
 End Function
 
 Rem
@@ -116,8 +116,8 @@ bbdoc: Sets the local handle used for drawing primitives.
 param: Horizontal local handle offset.
 param: Vertical local handle offset.
 End Rem
-Function SetHandle(x:Double,y:Double)
-	SetHandle(Float(x),Float(y))
+Function SetHandle(x:Double, y:Double)
+	SetHandle(Float(x), Float(y))
 End Function
 
 Rem
@@ -133,8 +133,8 @@ bbdoc: Sets the horizontal and vertical object scale factors.
 param: Horizontal object scale factor.
 param: Vertical object scale factor.
 End Rem
-Function SetScale(x:Double,y:Double)
-	SetScale(Float(x),Float(y))
+Function SetScale(x:Double, y:Double)
+	SetScale(Float(x), Float(y))
 End Function
 
 Rem
@@ -143,8 +143,8 @@ param: Rotation in degrees.
 param: Horizontal scale factor.
 param: Vertical scale factor.
 End Rem
-Function SetTransform(rotation:Double,scale_x:Double=1,scale_y:Double=1)
-	SetTransform(Float(rotation),Float(scale_x),Float(scale_y))
+Function SetTransform(rotation:Double, scale_x:Double = 1, scale_y:Double = 1)
+	SetTransform(Float(rotation), Float(scale_x), Float(scale_y))
 End Function
 
 Rem
@@ -153,8 +153,8 @@ param: Image to operate on.
 param: Horizontal local handle offset.
 param: Vertical local handle offset.
 End Rem
-Function SetImageHandle(image:TImage,x:Double,y:Double)
-	SetImageHandle(image,Float(x),Float(y))
+Function SetImageHandle(image:TImage, x:Double, y:Double)
+	SetImageHandle(image, Float(x), Float(y))
 End Function
 
 Rem
@@ -163,8 +163,8 @@ param: Text to lay out, measure or draw.
 param: Horizontal drawing position before the active transforms.
 param: Vertical drawing position before the active transforms.
 End Rem
-Function DrawText(text:String,x:Double,y:Double)
-	DrawText(text,Float(x),Float(y))
+Function DrawText(text:String, x:Double, y:Double)
+	DrawText(text, Float(x), Float(y))
 End Function
 
 Rem
@@ -173,8 +173,8 @@ param: Positive virtual drawing width.
 param: Positive virtual drawing height.
 param: VIRTUAL_STRETCH, VIRTUAL_LETTERBOX, VIRTUAL_INTEGER or VIRTUAL_NATIVE.
 End Rem
-Function SetVirtualResolution(width:Double,height:Double,presentation:Int=VIRTUAL_STRETCH)
-	SetVirtualResolution(Float(width),Float(height),presentation)
+Function SetVirtualResolution(width:Double, height:Double, presentation:Int = VIRTUAL_STRETCH)
+	SetVirtualResolution(Float(width), Float(height), presentation)
 End Function
 
 Rem
@@ -182,8 +182,8 @@ bbdoc: Moves the system pointer to the supplied virtual position.
 param: Horizontal virtual screen coordinate.
 param: Vertical virtual screen coordinate.
 End Rem
-Function MoveVirtualMouse(x:Double,y:Double)
-	MoveVirtualMouse(Float(x),Float(y))
+Function MoveVirtualMouse(x:Double, y:Double)
+	MoveVirtualMouse(Float(x), Float(y))
 End Function
 
 Rem
@@ -193,6 +193,6 @@ param: Horizontal coordinate.
 param: Vertical coordinate.
 param: Zero-based image frame index.
 End Rem
-Function TileImage(image:TImage,x:Double,y:Double=0,frame:Int=0)
-	TileImage(image,Float(x),Float(y),frame)
+Function TileImage(image:TImage, x:Double, y:Double = 0, frame:Int = 0)
+	TileImage(image, Float(x), Float(y), frame)
 End Function

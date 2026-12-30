@@ -132,6 +132,87 @@ replacement. Custom backends can override `TMax2DContext.TextureFormatSupport`;
 the default reports native RGBA, converted A8, and unsupported other formats,
 subject to the backend's image-flag support.
 
+## Comparing renderers
+
+After opening a window, use the same Max2D.Core calls on every driver. Query
+the active context again after changing settings or selecting another window.
+
+```blitzmax
+Local caps:TMax2DRendererCapabilities = Max2DRendererCapabilities()
+Print caps.backend + " / " + caps.driver
+If caps.Supports(EMax2DFeature.MultiTexture) Then
+    Print "Texture slots per batch " + caps.maxTextures
+    Print "Enabled " + caps.Enabled(EMax2DFeature.MultiTexture)
+End If
+
+Local start:TMax2DRenderStats = CaptureMax2DRenderStats()
+Cls()
+DrawRect(10,10,80,40)
+Flip()
+Local frame:TMax2DRenderStats = CaptureMax2DRenderStats(start)
+Print frame.submissions + " Max2D submissions"
+If frame.Has(EMax2DMetric.Draws) Then Print frame.drawCalls + " native draws"
+If frame.Has(EMax2DMetric.Geometry) Then Print frame.geometryBytes + " geometry bytes"
+```
+
+`Supports` describes the implementation on this device. `Enabled` includes the
+current settings. For example, disabling instancing can leave eight-texture
+batching supported but inactive. A particular draw may still need a fallback.
+Use the existing size and format queries for specific render targets.
+
+Capturing leaves pending batches alone and does not wait for the GPU. Sample
+after presentation to include the frame's queued work. Native work can include
+clears implemented as geometry, so submissions and native draws can differ.
+These counts do not measure GPU execution time. See [GPU timers](gpu-profiling.md)
+for timing support.
+
+| Renderer | Measurements beyond the common counters |
+| --- | --- |
+| SDL GPU | Draws, geometry uploads, switches, bindings, scissors, classified batch breaks, clipping, texture slots and cache activity. Metal and Vulkan also report retained vertex buffer bytes. |
+| OpenGL, including SDL OpenGL | Draws, geometry uploads, switches, bindings, scissors, clipping, texture slots, cache activity, instanced quads and retained vertex buffer bytes |
+| Direct3D 9 | Geometry draws and uploaded vertex data from Max2D submissions |
+| Direct3D 11 | Geometry draws, vertex uploads, bindings, switches, scissors, cache activity and retained vertex buffer bytes. The SDL host also reports instanced rectangles, texture slots, shader clip draws and uploaded clip bytes. |
+| SDL Renderer | SDL controls native batching internally. Use the common submission, vertex, texture and readback counts. |
+
+Use `Has` to decide whether to display each metric. A measured zero means a
+counter was available but recorded no work. A texture table counts as one
+primary binding. Switches compare successive draws within a frame. OpenGL
+geometry bytes exclude the static index buffer. Memory gauges describe tracked
+payloads, not total device memory.
+
+Use `EMax2DFeature.RetainedShapes` to check whether a context can replay
+compact shape records. With `EMax2DMetric.Shapes`, `shapeHits` counts replays,
+`shapeBypasses` counts drawings skipped by the adaptive capture policy and
+`shapeBytes` reports the current CPU storage for those records. These counters
+cover custom drawing generation separately from GPU vertex upload reuse.
+MaxUI uses this interface on Metal, Vulkan, SDL OpenGL and SDL Direct3D 11.
+
+For retained geometry, `geometryBytes` counts uploaded bytes and `reusedBytes`
+counts bytes served by the resident buffer. `geometryUploads` can exceed the
+draw count when several ranges change. One packed D3D11 transfer counts as
+one upload even if it updates several regions of the resident GPU buffer.
+Device-local copies add nothing to `geometryBytes`. A completely unchanged batch increments
+`skippedUploads` and still draws. `geometryBypasses` tracks streaming fallbacks.
+
+Use `gpuBytes` for retained vertex capacity and `mirrorBytes` for CPU comparison
+storage, including SDL GPU packing scratch space. Metal and Vulkan reuse the existing
+vertex buffer for retention, so disabling retention removes it from this gauge
+even though streaming still requires a buffer. These figures exclude ordinary
+streaming buffers, transfer buffers, textures and any driver-managed copies.
+
+Keep the original cumulative snapshot for each comparison. Passing an interval,
+an aggregate, a snapshot from another context or one from before a counter reset
+raises an exception. `ResetMax2DStats` resets the core counters. Native counters
+remain cumulative over the context lifetime. Take a new baseline after a reset.
+To combine intervals call `Add` on a new `TMax2DRenderStats`. The total exposes
+only metrics available in every sample and keeps the last `mirrorBytes`,
+`shapeBytes` and `gpuBytes` readings.
+
+Custom drivers inherit basic capability reporting and common counters.
+Override `RendererCapabilities` to extend the result from `Super` using `Define`.
+Override `NativeRenderStats` to return a fresh snapshot with cumulative counters
+and mark each complete group using `Provide`. The context handles subtraction.
+
 ## Measuring a frame or a drawing section
 
 ```blitzmax

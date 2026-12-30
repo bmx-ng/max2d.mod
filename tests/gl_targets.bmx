@@ -37,6 +37,17 @@ Try
  SetColor(0,0,255); DrawRect(0,0,1,1)
  p=ReadRenderImage(dest)
  Check(p.ReadPixel(0,0)=$ff0000ff,"Readback restores framebuffer binding")
+ ' Flush a queued batch after moving the clip to the next control.
+ SetViewport(0,0,8,8)
+ SetClsColor(0,0,0,1); Cls
+ SetViewport(0,0,4,8)
+ SetColor(255,0,0); DrawRect(0,0,8,8)
+ SetViewport(4,0,4,8); FlushMax2D()
+ SetColor(0,255,0); DrawRect(0,0,8,4)
+ p=ReadRenderImage(dest)
+ Check(p.ReadPixel(2,2)=$ffff0000,"Pending rectangles retain their original clip")
+ Check(p.ReadPixel(6,2)=$ff00ff00,"Restore the next clip after submission")
+ Check(p.ReadPixel(6,6)=$ff000000,"Previous batch stays inside its clip")
  SetRenderImage(Null)
  SetColor(255,255,255); SetClsColor(0,0,0,1); Cls
  DrawImage(source,0,0)

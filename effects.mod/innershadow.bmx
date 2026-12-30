@@ -24,16 +24,26 @@ Type TMax2DInnerShadow
 	about: The current radius must fit the pyramid. Identical preparation preserves the cached result; a changed layout invalidates it. Buffer-owner context, resize and release rules apply. Result requires a successful Update on the new layout.
 	End Rem
 	Method Prepare(width:Int, height:Int, reductionLevels:Int = 2, pixelFormat:Int = PF_RGBA8888)
-		If width <= 0 Or height <= 0 Or reductionLevels < 0 Then Throw "Max2D Effects: invalid inner-shadow layout"
+		If width <= 0 Or height <= 0 Or reductionLevels < 0 Then
+			Throw "Max2D Effects: invalid inner-shadow layout"
+		End If
+
 		Local w:Int = width, h:Int = height
 		For Local i:Int = 0 Until reductionLevels
-			If w = 1 And h = 1 Then Throw "Max2D Effects: too many inner-shadow reduction levels"
-			w = w/2+w Mod 2; h = h/2+h Mod 2
+			If w = 1 And h = 1 Then
+				Throw "Max2D Effects: too many inner-shadow reduction levels"
+			End If
+
+			w = w / 2 + w Mod 2; h = h / 2 + h Mod 2
 		Next
+
 		CheckRadius(width, height, w, h)
 		buffers.Prepare(width, height, 3, reductionLevels, pixelFormat)
 		Local image:TRenderImage = buffers.Image(2)
-		If image <> cached Then valid = False
+		If image <> cached Then
+			valid = False
+		End If
+
 		cached = image
 		Self.width = width; Self.height = height
 		smallestWidth = w; smallestHeight = h
@@ -63,7 +73,10 @@ Type TMax2DInnerShadow
 	about: Positive x/y shifts the blurred silhouette right/down, exposing inner shadow along the left/top edges. Both values are validated before changing either. Cached pixels remain unchanged until Update.
 	End Rem
 	Method SetOffset(x:Float, y:Float)
-		If IsNan(x) Or IsInf(x) Or IsNan(y) Or IsInf(y) Then Throw "Max2D Effects: inner-shadow offsets must be finite"
+		If IsNan(x) Or IsInf(x) Or IsNan(y) Or IsInf(y) Then
+			Throw "Max2D Effects: inner-shadow offsets must be finite"
+		End If
+
 		offsetX = x; offsetY = y
 	End Method
 
@@ -91,9 +104,18 @@ Type TMax2DInnerShadow
 	End Rem
 	Method Update:TRenderImage(source:TRenderImage)
 		Local destination:TRenderImage = buffers.Image(2)
-		If Not source Then Throw "Max2D Effects: inner-shadow source is null"
-		If source = destination Then Throw "Max2D Effects: inner-shadow cannot sample its cached result"
-		If source.width <> width Or source.height <> height Then Throw "Max2D Effects: inner-shadow source dimensions must match prepared buffers"
+		If Not source Then
+			Throw "Max2D Effects: inner-shadow source is null"
+		End If
+
+		If source = destination Then
+			Throw "Max2D Effects: inner-shadow cannot sample its cached result"
+		End If
+
+		If source.width <> width Or source.height <> height Then
+			Throw "Max2D Effects: inner-shadow source dimensions must match prepared buffers"
+		End If
+
 		CheckRadius(width, height, smallestWidth, smallestHeight)
 		Local scope:TMax2DStateScope = ScopedMax2DState()
 		Try
@@ -102,7 +124,10 @@ Type TMax2DInnerShadow
 			CheckScaledBlurTarget(buffers.Image(0), silhouette)
 			CheckScaledBlurTarget(buffers.Image(1), blurSupport)
 			CheckScaledBlurTarget(destination)
-			If Not Max2DSupportsLayerInverseAlpha() Then Throw "Max2D Effects: inner-shadow inverse-alpha blend unsupported"
+			If Not Max2DSupportsLayerInverseAlpha() Then
+				Throw "Max2D Effects: inner-shadow inverse-alpha blend unsupported"
+			End If
+
 			valid = False
 			buffers.ApplyChain(source, 0, extraction)
 			buffers.ApplyBlur(buffers.Image(0), 1, blur)
@@ -120,14 +145,16 @@ Type TMax2DInnerShadow
 				DrawImage(coverage, coverage.handle_x, coverage.handle_y)
 				SetBlend(inverseAlphaMultiplyBlend)
 				Local blurred:TRenderImage = buffers.Image(1)
-				DrawImage(blurred, offsetX+blurred.handle_x, offsetY+blurred.handle_y)
+				DrawImage(blurred, offsetX + blurred.handle_x, offsetY + blurred.handle_y)
 			Finally
 				destinationScope.Close()
 			End Try
+
 			valid = True
 		Finally
 			scope.Close()
 		End Try
+
 		Return destination
 	End Method
 
@@ -138,7 +165,10 @@ Type TMax2DInnerShadow
 	End Rem
 	Method Result:TRenderImage()
 		Local image:TRenderImage = buffers.Image(2)
-		If Not valid Then Throw "Max2D Effects: inner-shadow result requires a successful Update"
+		If Not valid Then
+			Throw "Max2D Effects: inner-shadow result requires a successful Update"
+		End If
+
 		Return image
 	End Method
 
@@ -154,7 +184,9 @@ Type TMax2DInnerShadow
 
 	Private
 	Method CheckRadius(w:Int, h:Int, sw:Int, sh:Int)
-		If blur.GetRadius()*Float(sw)/w > 4 Or blur.GetRadius()*Float(sh)/h > 4 Then Throw "Max2D Effects: inner-shadow radius requires more reduction levels"
+		If blur.GetRadius() * Float(sw) / w > 4 Or blur.GetRadius() * Float(sh) / h > 4 Then
+			Throw "Max2D Effects: inner-shadow radius requires more reduction levels"
+		End If
 	End Method
 End Type
 

@@ -16,6 +16,68 @@ EndGraphics()
 This backend uses `Max2D.Core`, `BRL.GLGraphics` and `Pub.Glew`. It does not import
 BRL.Max2D or SDL. Existing image/font loaders remain usable.
 
+## Using an SDL3 window
+
+For applications using the SDL3 event system, use `Max2D.SDL3GLMax2D` in place of `Max2D.GLMax2D`. Both providers share `Max2D.GLRenderer` for texture storage, drawing, shader compilation and readback. The SDL3 module leaves the active driver unchanged on import, allowing a program to choose a renderer at startup.
+
+```blitzmax
+SuperStrict
+Framework Max2D.SDL3GLMax2D
+
+SetGraphicsDriver(SDLGLMax2DDriver(), 0)
+Graphics 640,480,0
+While Not AppTerminate() And Not KeyDown(KEY_ESCAPE)
+    Cls()
+    DrawText("SDL3 and OpenGL", 16, 16)
+    Flip()
+Wend
+EndGraphics()
+```
+
+SDL3 enables quad batching and tries GPU instancing by default. This works with core OpenGL 3.3 functions or the `ARB_draw_instanced` and `ARB_instanced_arrays` extensions on older desktop contexts. If those functions or the optional vertex shader are unavailable, the renderer automatically uses indexed rectangles. Custom effect programs retain their original vertex format.
+
+The vertex shader expands a four-corner strip from one 64-byte record per rectangle. Batches with differing scissors add eight bytes for four physical clip edges. Position, affine axes, UVs, colour, shape parameters and atlas selection come from the compact record. A single immutable 32-byte corner buffer serves all instanced draws.
+
+```blitzmax
+Local gl:TSDLGLMax2DContext = TSDLGLMax2DContext(TMax2DGraphics.Current().context)
+Local active:Int = gl.SetQuadInstancing(True)
+' Draw and present a frame before checking the cumulative rectangle count.
+Print gl.GeometryStats().instancedQuads
+```
+
+Use `SetQuadInstancing(False)` to select indexed expansion for comparison. Switching modes flushes pending draws. Quad batching must also be enabled to use instancing.
+
+Consecutive rectangles, rounded shapes and glyphs can share a draw across viewport changes. The renderer preserves drawing order and records physical clip edges for each rectangle. With instancing, the renderer assigns up to eight texture slots in first-use order. Repeated images reuse their slot. A ninth texture, a change of blend or render target, arbitrary triangles or the 4,096-quad limit ends the batch. Solid shapes do not consume a slot. The slot uses an existing word in each textured record, so a batch with eight sources uses the same bytes per instance as a single-source draw.
+
+Each OpenGL texture unit uses its bound texture’s sampling settings. This works on GL 2.1 without separate sampler objects. Alpha-only glyphs, straight-alpha images, automatically generated mipmaps and vertically inverted render images can share a draw. The shader handles orientation and premultiplication per source. Changing the source textures rebinds them even when the vertex buffer is reused.
+
+Multi-texture rendering is enabled by default. Call `gl.SetMultiTexture(False)` for the previous behaviour and `gl.SetMultiTexture(True)` to restore it. The method flushes pending work and returns whether the eight-slot path is active. Without instancing, eight fragment texture units or a usable shader, OpenGL can still group up to three non-mipmapped glyph atlas pages. This smaller program also handles ordinary glyph-only batches. The cumulative `multiDraws` and `textureSlots` fields in `gl.GeometryStats()` count draws using the eight-slot program and their occupied slots.
+
+To compare with the six-vertex path, use the current SDL3 context after opening the window. Changing the setting flushes pending work. The cumulative `streamedBytes` count measures vertex uploads and excludes the static corner buffer and the optional 48 KiB index buffer.
+
+```blitzmax
+Local context:TSDLGLMax2DContext = TSDLGLMax2DContext(TMax2DGraphics.Current().context)
+context.SetQuadBatching(False)
+' Draw the reference scene here.
+context.SetQuadBatching(True)
+```
+
+SDL3 contexts retain geometry by default. Rectangles and triangles can reuse their previous vertex buffer across frames. The renderer compares records by draw position and checks physical clip edges and any transform used to trim solid fills. Submission order helps find candidates but never establishes equality. Textures and other draw state are bound each time.
+
+```blitzmax
+Local gl:TSDLGLMax2DContext = TSDLGLMax2DContext(TMax2DGraphics.Current().context)
+gl.SetRetainedGeometry(True, True)
+' Draw and present several frames before sampling the counters.
+Local usage:TGLGeometryStats = gl.GeometryStats()
+Print "Vertex buffer bytes " + usage.gpuBytes
+Print "Comparison bytes " + usage.mirrorBytes
+Print "Reused bytes " + usage.reusedBytes
+```
+
+Changing the mode flushes pending work and clears retained buffers. Use `SetRetainedGeometry(False)` for streaming or `SetRetainedGeometry(True, False)` for continuous retention. Both caching modes respect the 32-draw and 8 MiB combined CPU and vertex buffer limits per context. Adaptive mode releases frequently rewritten buffers and retries after eight streamed draws. For offscreen rendering without `Flip`, call `BeginGeometryFrame()` before each frame. Read counters after flushing or presenting. Allocation sizes are current values, while transfer and reuse counts accumulate over the context lifetime.
+
+Each SDL3 window owns a GL context. Create textures and render images on the canvas that will use them. SDL3 reports separate input and drawable sizes for high-DPI displays. The renderer accepts desktop GL over EGL on Wayland as well as GLX on X11. MaxUI applications should use `UISetGraphicsDriver(SDLGLMax2DDriver())` before their event loop instead of opening a graphics window directly.
+
 ## Rendering
 
 Requires desktop OpenGL 2.1, GLSL 1.20 and `EXT_framebuffer_object`. Creation fails

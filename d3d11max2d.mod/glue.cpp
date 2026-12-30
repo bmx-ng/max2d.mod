@@ -7,6 +7,7 @@
 #include <d3d10.h>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <algorithm>
 #include <vector>
@@ -14,10 +15,29 @@
 #include <limits>
 extern const unsigned char m2d11_vertex_shader[],m2d11_pixel_shader[];
 extern const size_t m2d11_vertex_shader_size,m2d11_pixel_shader_size;
+extern const unsigned char m2d11_quad_vertex[],m2d11_quad_pixel[];
+extern const size_t m2d11_quad_vertex_size,m2d11_quad_pixel_size;
+extern const unsigned char m2d11_clip_vertex[],m2d11_clip_pixel[];
+extern const size_t m2d11_clip_vertex_size,m2d11_clip_pixel_size;
+extern const unsigned char m2d11_multi_pixel[],m2d11_multi_clip_pixel[];
+extern const size_t m2d11_multi_pixel_size,m2d11_multi_clip_pixel_size;
 struct M2D11Texture;
 struct M2D11Package { ID3D11PixelShader *shader; int slots,abi,samplers; };
+enum : unsigned { GeometrySlots=32, GeometryBudget=8*1024*1024 };
+struct GeometrySlot {
+ ID3D11Buffer *buffer;
+ unsigned char *copy;
+ UINT capacity,valid,churn,cooldown;
+};
 struct M2D11 {
+ void *overlay;
+ void (*releaseOverlay)(void *);
+ GeometrySlot geometry[GeometrySlots];
+ unsigned nextSlot,usedSlots,residentBytes;
  ID3D11Device *device;ID3D11DeviceContext *context;
+ ID3D11PixelShader *multiPS,*multiClipPS;
+ ID3D11VertexShader *clipVS;ID3D11PixelShader *clipPS;ID3D11InputLayout *clipLayout;
+ ID3D11VertexShader *quadVS;ID3D11PixelShader *quadPS;ID3D11InputLayout *quadLayout;
  ID3D11VertexShader *vs;ID3D11PixelShader *ps;ID3D11InputLayout *layout;
  std::map<const void *,ID3D11PixelShader *> effects;
  ID3D11PixelShader *effect;
@@ -51,11 +71,24 @@ static int clamp(int x,int lo,int hi){return std::max(lo,std::min(hi,x));}
 template<class T> static void release(T *&p){if(p){p->Release();p=nullptr;}}
 extern "C" {
 const char *m2d11_error(){return errorText;}
+void **m2d11_overlay(M2D11 *c,M2D11Texture *target,int *view,void (*release)(void *)){
+ if(c->releaseOverlay && c->releaseOverlay!=release)return nullptr;
+ c->releaseOverlay=release;
+ view[0]=c->clip.left;view[1]=c->clip.top;
+ view[2]=c->clip.right-c->clip.left;view[3]=c->clip.bottom-c->clip.top;
+ if(target)target->mipDirty=target->mipmapped;
+ return &c->overlay;
+}
 void m2d11_close(M2D11 *c){
  if(!c)return;
  c->context->ClearState();
+ if(c->overlay)c->releaseOverlay(c->overlay);
+ for(auto &slot:c->geometry){release(slot.buffer);free(slot.copy);}
  for(auto &entry:c->packages) release(entry.second.shader);
  for(auto &entry:c->effects) release(entry.second);
+ release(c->clipVS);release(c->clipPS);release(c->clipLayout);
+ release(c->multiPS);release(c->multiClipPS);
+ release(c->quadVS);release(c->quadPS);release(c->quadLayout);
  release(c->vs);release(c->ps);release(c->layout);release(c->vertices);release(c->settings);release(c->packageModes);release(c->packageParameters);
  for(auto &entry:c->customBlends)release(entry.second);
  for(auto &s:c->blends)release(s);for(auto &s:c->samplers)release(s);
@@ -258,14 +291,14 @@ void *m2d11_create(M2D11 *c,int w,int h,int flags,int target,int coverage,int fl
  if(!check(hr,"Create image texture")){m2d11_destroy(t);return nullptr;}return t;
 }
 int m2d11_update_level(M2D11 *c,M2D11Texture *t,int level,const unsigned char *pixels,int pitch) {
-	ID3D11ShaderResourceView *empty[5]={};
-	c->context->PSSetShaderResources(0,5,empty);
+	ID3D11ShaderResourceView *empty[8]={};
+	c->context->PSSetShaderResources(0,8,empty);
 	c->context->UpdateSubresource(t->texture,level,nullptr,pixels,pitch,0);
 	return check(c->device->GetDeviceRemovedReason(),"Upload supplied mip level");
 }
 /* pixels starts at the upload region; x/y locate it in the destination. */
 int m2d11_update(M2D11 *c,M2D11Texture *t,const unsigned char *pixels,int pitch,int x,int y,int w,int h){
- ID3D11ShaderResourceView *empty[5]={};c->context->PSSetShaderResources(0,5,empty);
+ ID3D11ShaderResourceView *empty[8]={};c->context->PSSetShaderResources(0,8,empty);
  D3D11_BOX box={(UINT)x,(UINT)y,0,(UINT)(x+w),(UINT)(y+h),1};
  // Filter premultiplied pixels so transparent RGB cannot bleed into lower levels.
  // Keep the caller's CPU pixmap straight-alpha, and convert only the dirty region.
@@ -289,18 +322,235 @@ int m2d11_view(M2D11 *c,int width,int height,int ox,int oy,int vw,int vh,float s
  c->clip.right=w?clamp(ox+(int)ceil((x+w)*sx),ox,ox+vw):c->clip.left;
  c->clip.bottom=h?clamp(oy+(int)ceil((y+h)*sy),oy,oy+vh):c->clip.top;return 1;
 }
-static int draw(M2D11 *c,ID3D11RenderTargetView *target,M2D11Texture *t,int blend,const float *v,int count,bool pixels,bool outputPremult){
- if(count<=0||c->clip.right<=c->clip.left||c->clip.bottom<=c->clip.top)return 1;
- if(c->width<=0||c->height<=0||!m2d11_blend(c,blend)||count>0x7fffffff/32)return check(E_INVALIDARG,"Draw arguments");
- UINT bytes=count*32;
- if(bytes>c->capacity){
-  D3D11_BUFFER_DESC d={};d.ByteWidth=std::max(bytes,UINT(65536));d.Usage=D3D11_USAGE_DYNAMIC;d.BindFlags=D3D11_BIND_VERTEX_BUFFER;d.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
-  ID3D11Buffer *next=nullptr;if(!check(c->device->CreateBuffer(&d,nullptr,&next),"Create vertex buffer"))return 0;
-  release(c->vertices);c->vertices=next;c->capacity=d.ByteWidth;
+// Only the compact renderer requests this pipeline. Legacy triangle-only
+// contexts keep their existing shader and effect ABI.
+int m2d11_quads(M2D11 *c) {
+ if(c->quadLayout)return 1;
+ D3D11_INPUT_ELEMENT_DESC attributes[]={
+  {"TEXCOORD",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,0,D3D11_INPUT_PER_INSTANCE_DATA,1},
+  {"TEXCOORD",1,DXGI_FORMAT_R32G32B32A32_FLOAT,0,16,D3D11_INPUT_PER_INSTANCE_DATA,1},
+  {"TEXCOORD",2,DXGI_FORMAT_R32G32B32A32_FLOAT,0,32,D3D11_INPUT_PER_INSTANCE_DATA,1},
+  {"COLOR",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,48,D3D11_INPUT_PER_INSTANCE_DATA,1},
+  {"TEXCOORD",3,DXGI_FORMAT_R16G16B16A16_UINT,0,64,D3D11_INPUT_PER_INSTANCE_DATA,1}};
+ HRESULT hr=c->device->CreateVertexShader(m2d11_quad_vertex,m2d11_quad_vertex_size,nullptr,&c->quadVS);
+ if(SUCCEEDED(hr))hr=c->device->CreatePixelShader(m2d11_quad_pixel,m2d11_quad_pixel_size,nullptr,&c->quadPS);
+ if(SUCCEEDED(hr))hr=c->device->CreateInputLayout(attributes,4,m2d11_quad_vertex,m2d11_quad_vertex_size,&c->quadLayout);
+ if(SUCCEEDED(hr))hr=c->device->CreateVertexShader(m2d11_clip_vertex,m2d11_clip_vertex_size,nullptr,&c->clipVS);
+ if(SUCCEEDED(hr))hr=c->device->CreatePixelShader(m2d11_clip_pixel,m2d11_clip_pixel_size,nullptr,&c->clipPS);
+ if(SUCCEEDED(hr))hr=c->device->CreateInputLayout(attributes,5,m2d11_clip_vertex,m2d11_clip_vertex_size,&c->clipLayout);
+ if(SUCCEEDED(hr))hr=c->device->CreatePixelShader(m2d11_multi_pixel,m2d11_multi_pixel_size,nullptr,&c->multiPS);
+ if(SUCCEEDED(hr))hr=c->device->CreatePixelShader(m2d11_multi_clip_pixel,m2d11_multi_clip_pixel_size,nullptr,&c->multiClipPS);
+ if(FAILED(hr)){
+  release(c->multiPS);release(c->multiClipPS);
+  release(c->quadVS);release(c->quadPS);release(c->quadLayout);
+  release(c->clipVS);release(c->clipPS);release(c->clipLayout);
  }
+ return check(hr,"Create rectangle pipeline");
+}
+// The caller owns the clip stream, so a device replacement cannot lose
+// pending bounds. Each span captures the same integer scissor used by RS.
+struct QuadClip { uint16_t left,top,right,bottom; };
+static_assert(sizeof(QuadClip)==8,"Unexpected clip layout");
+int m2d11_save_clip(M2D11 *c,QuadClip *clips,int first,int end) {
+ if(c->effect || c->package)return 0;
+ auto r=c->clip;
+ std::fill(clips+first,clips+end,QuadClip{uint16_t(r.left),uint16_t(r.top),uint16_t(r.right),uint16_t(r.bottom)});
+ return 1;
+}
+
+// The union is safe if every edge a primitive crosses is also an edge
+// of the union. Otherwise keep the union as a coarse hardware scissor
+// and enforce each original rectangle in the shader.
+static bool planClips(M2D11 *c,const QuadClip *clips,int count,const float *v,D3D11_RECT &bounds) {
+ bounds={c->width,c->height,0,0};
+ bool uniform=true;
+ for(int i=0;i<count;++i){
+  const QuadClip &r=clips[i];
+  if(std::memcmp(&r,clips,sizeof(r)))uniform=false;
+  if(r.left>=r.right || r.top>=r.bottom)continue;
+  bounds.left=std::min<LONG>(bounds.left,r.left);
+  bounds.top=std::min<LONG>(bounds.top,r.top);
+  bounds.right=std::max<LONG>(bounds.right,r.right);
+  bounds.bottom=std::max<LONG>(bounds.bottom,r.bottom);
+ }
+ if(uniform)return false;
+ for(int i=0;i<count;++i,v+=16){
+  const QuadClip &r=clips[i];
+  if(r.left>=r.right || r.top>=r.bottom || v[3]!=0 || v[4]!=0 || v[2]<0 || v[5]<0)return true;
+  const float x=c->ox+v[0]*c->sx,y=c->oy+v[1]*c->sy;
+  if((r.left!=bounds.left && x<r.left) || (r.top!=bounds.top && y<r.top) ||
+     (r.right!=bounds.right && x+v[2]*c->sx>r.right) ||
+     (r.bottom!=bounds.bottom && y+v[5]*c->sy>r.bottom))return true;
+ }
+ return false;
+}
+
+// Match submissions by order, but only reuse bytes after an exact comparison.
+// Textures, uniforms, scissors and pipeline state are rebound by draw().
+static void dropGeometry(M2D11 *c,GeometrySlot &s){
+ c->residentBytes-=s.capacity;
+ release(s.buffer);
+ free(s.copy);
+ s=GeometrySlot{};
+}
+void m2d11_geometry_frame(M2D11 *c){
+ if(!c)return;
+ for(unsigned i=c->nextSlot;i<c->usedSlots;++i)dropGeometry(c,c->geometry[i]);
+ c->usedSlots=c->nextSlot;
+ c->nextSlot=0;
+}
+void m2d11_geometry_reset(M2D11 *c){
+ if(!c)return;
+ // Remove the immediate context's reference to the last bound buffer.
+ ID3D11Buffer *empty=nullptr;
+ UINT zero=0;
+ c->context->IASetVertexBuffers(0,1,&empty,&zero,&zero);
+ c->nextSlot=0;
+ m2d11_geometry_frame(c);
+}
+int m2d11_geometry_size(M2D11 *c){return c?c->residentBytes:0;}
+
+static void writeRecords(unsigned char *out,const float *data,const QuadClip *clips,UINT first,UINT end,UINT stride){
+ if(!clips){
+  memcpy(out+first*stride,reinterpret_cast<const unsigned char *>(data)+first*stride,(end-first)*stride);
+  return;
+ }
+ for(UINT i=first;i<end;++i){
+  memcpy(out+i*stride,data+i*16,64);
+  memcpy(out+i*stride+64,clips+i,8);
+ }
+}
+
+// Shared DISCARD buffer for streaming draws and packed partial uploads.
+static bool reserveStream(M2D11 *c,UINT bytes){
+ if(bytes<=c->capacity)return true;
+ D3D11_BUFFER_DESC d={};
+ d.ByteWidth=std::max(bytes,UINT(65536));
+ d.Usage=D3D11_USAGE_DYNAMIC;
+ d.BindFlags=D3D11_BIND_VERTEX_BUFFER;
+ d.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
+ ID3D11Buffer *next=nullptr;
+ if(!check(c->device->CreateBuffer(&d,nullptr,&next),"Create vertex buffer"))return false;
+ release(c->vertices);
+ c->vertices=next;
+ c->capacity=d.ByteWidth;
+ return true;
+}
+
+// DEFAULT buffers preserve untouched bytes across UpdateSubresource calls.
+// Streaming and clipped clears use a separate dynamic DISCARD buffer.
+static ID3D11Buffer *residentGeometry(M2D11 *c,const float *data,const QuadClip *clips,
+                                      UINT count,UINT stride,bool adaptive,long long *metrics){
+ if(c->nextSlot>=GeometrySlots)return nullptr;
+ auto &s=c->geometry[c->nextSlot++];
+ c->usedSlots=std::max(c->usedSlots,c->nextSlot);
+ if(s.cooldown){--s.cooldown;return nullptr;}
+ const UINT bytes=count*stride;
+ if(s.capacity<bytes){
+  unsigned churn=s.churn;
+  dropGeometry(c,s);
+  if(bytes>GeometryBudget/2-c->residentBytes)return nullptr;
+  s.copy=static_cast<unsigned char *>(malloc(bytes));
+  if(!s.copy)return nullptr;
+  D3D11_BUFFER_DESC desc={};
+  desc.ByteWidth=bytes;desc.Usage=D3D11_USAGE_DEFAULT;desc.BindFlags=D3D11_BIND_VERTEX_BUFFER;
+  if(FAILED(c->device->CreateBuffer(&desc,nullptr,&s.buffer))){dropGeometry(c,s);return nullptr;}
+  s.capacity=bytes;c->residentBytes+=bytes;s.churn=churn;
+ }
+ struct Range {UINT first,end;};
+ Range ranges[12];
+ UINT n=0,changed=0;
+ const auto src=reinterpret_cast<const unsigned char *>(data);
+ if(!s.valid){
+  changed=count;
+ }else if(clips || bytes>s.valid || memcmp(s.copy,src,bytes)){
+  for(UINT i=0;i<count;++i){
+   auto record=s.copy+i*stride;
+   if((i+1)*stride<=s.valid &&
+      (clips ? !memcmp(record,data+i*16,64) && !memcmp(record+64,clips+i,8)
+             : !memcmp(record,src+i*stride,stride)))continue;
+   // Merge nearby edits rather than issuing a driver call for every quad.
+   if(n && i<=ranges[n-1].end+2){
+    changed+=i+1-ranges[n-1].end;
+    ranges[n-1].end=i+1;
+   }else{
+    if(n==12){changed=count;break;}
+    ranges[n++]={i,i+1};
+    ++changed;
+   }
+  }
+ }
+ if(changed*3>=count*2){
+  if(adaptive && ++s.churn>=3){
+   dropGeometry(c,s);
+   s.cooldown=8;
+   return nullptr;
+  }
+  ranges[0]={0,count};n=1;changed=count;
+ }else s.churn=0;
+ // Several UpdateSubresource calls on a busy vertex buffer can each
+ // require driver staging. Map once and let the GPU scatter the edits.
+ // Keep one or two local updates direct. If the stream buffer is
+ // unavailable, use the same direct path without changing the mirror.
+ bool packed=adaptive && n>=3 && reserveStream(c,changed*stride);
+ D3D11_MAPPED_SUBRESOURCE mapped;
+ if(packed && FAILED(c->context->Map(c->vertices,0,D3D11_MAP_WRITE_DISCARD,0,&mapped)))packed=false;
+ UINT offset=0;
+ for(UINT i=0;i<n;++i){
+  auto r=ranges[i];
+  writeRecords(s.copy,data,clips,r.first,r.end,stride);
+  D3D11_BOX box={r.first*stride,0,0,r.end*stride,1,1};
+  if(packed){
+   memcpy(static_cast<unsigned char *>(mapped.pData)+offset,s.copy+box.left,box.right-box.left);
+   offset+=box.right-box.left;
+  }else c->context->UpdateSubresource(s.buffer,0,&box,s.copy+box.left,0,0);
+ }
+ if(packed){
+  c->context->Unmap(c->vertices,0);
+  offset=0;
+  for(UINT i=0;i<n;++i){
+   auto r=ranges[i];
+   UINT end=offset+(r.end-r.first)*stride;
+   D3D11_BOX box={offset,0,0,end,1,1};
+   c->context->CopySubresourceRegion(s.buffer,0,r.first*stride,0,0,c->vertices,0,&box);
+   offset=end;
+  }
+ }
+ s.valid=bytes;
+ metrics[1]+=changed*stride;
+ if(clips)metrics[4]+=changed*8;
+ // Count host transfers, excluding the device-local copies.
+ metrics[7]+=(packed?1:n);
+ metrics[8]+=bytes-changed*stride;
+ if(!n)++metrics[9];
+ return s.buffer;
+}
+
+static int draw(M2D11 *c,ID3D11RenderTargetView *target,M2D11Texture *t,int blend,const float *v,int count,bool pixels,bool outputPremult,long long *metrics=nullptr,bool quad=false,const QuadClip *clips=nullptr,M2D11Texture **sources=nullptr,int slots=0,int retention=0){
+ if(count<=0)return 1;
+ if(slots && (!quad || !sources || slots<2 || slots>8 || c->effect))return check(E_INVALIDARG,"Quad texture table");
+ D3D11_RECT scissor=c->clip;
+ const bool clipped=clips && planClips(c,clips,count,v,scissor);
+ if(scissor.right<=scissor.left || scissor.bottom<=scissor.top)return 1;
+ UINT stride=clipped?72:quad?64:32;
+ if(c->width<=0||c->height<=0||!m2d11_blend(c,blend)||count>0x7fffffff/stride)return check(E_INVALIDARG,"Draw arguments");
+ UINT bytes=count*stride;
  auto ctx=c->context;D3D11_MAPPED_SUBRESOURCE mapped;
- if(!check(ctx->Map(c->vertices,0,D3D11_MAP_WRITE_DISCARD,0,&mapped),"Map vertices"))return 0;
- memcpy(mapped.pData,v,bytes);ctx->Unmap(c->vertices,0);
+ auto bounds=clipped?clips:nullptr;
+ auto buffer=retention?residentGeometry(c,v,bounds,count,stride,retention==2,metrics):nullptr;
+ if(!buffer){
+  if(!reserveStream(c,bytes))return 0;
+  buffer=c->vertices;
+  if(!check(ctx->Map(buffer,0,D3D11_MAP_WRITE_DISCARD,0,&mapped),"Map vertices"))return 0;
+  writeRecords(static_cast<unsigned char *>(mapped.pData),v,bounds,0,count,stride);
+  ctx->Unmap(buffer,0);
+  if(metrics){
+   metrics[1]+=bytes;
+   if(clipped)metrics[4]+=8*count;
+   metrics[7]++;
+   if(retention)metrics[10]++;
+  }
+ }
 	float settings[]={
 		2*(pixels?1:c->sx)/c->width,-2*(pixels?1:c->sy)/c->height,
 		pixels?-1.f:2.f*c->ox/c->width-1,pixels?1.f:1-2.f*c->oy/c->height,
@@ -308,10 +558,26 @@ static int draw(M2D11 *c,ID3D11RenderTargetView *target,M2D11Texture *t,int blen
 		t&&(t->target||t->mipmapped)?1.f:0.f,outputPremult&&blend<=2?1.f:0.f,
         c->effectParameters[0],c->effectParameters[1],c->effectParameters[2],c->effectParameters[3]
 	};
+ // The multi-texture shader reads coverage and premultiplication as slot masks.
+ if(slots){
+  unsigned coverage=0,premult=0;
+  for(int i=0;i<slots;++i){
+   if(sources[i]->coverage)coverage|=1u<<i;
+   if(sources[i]->target||sources[i]->mipmapped)premult|=1u<<i;
+  }
+  settings[4]=float(coverage);settings[6]=float(premult);
+ }
+ if(clipped){
+  settings[8]=2.f/c->width;settings[9]=-2.f/c->height;
+  settings[10]=-1.f;settings[11]=1.f;
+ }
  if(!check(ctx->Map(c->settings,0,D3D11_MAP_WRITE_DISCARD,0,&mapped),"Map settings"))return 0;
  memcpy(mapped.pData,settings,sizeof(settings));ctx->Unmap(c->settings,0);
- UINT stride=32,offset=0;ctx->IASetVertexBuffers(0,1,&c->vertices,&stride,&offset);ctx->IASetInputLayout(c->layout);ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
- ctx->VSSetShader(c->vs,nullptr,0);ctx->PSSetShader(!pixels&&c->effect?c->effect:c->ps,nullptr,0);ctx->GSSetShader(nullptr,nullptr,0);ctx->HSSetShader(nullptr,nullptr,0);ctx->DSSetShader(nullptr,nullptr,0);
+ UINT offset=0;ctx->IASetVertexBuffers(0,1,&buffer,&stride,&offset);ctx->IASetInputLayout(clipped?c->clipLayout:quad?c->quadLayout:c->layout);
+ ctx->IASetPrimitiveTopology(quad?D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP:D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+ ctx->VSSetShader(clipped?c->clipVS:quad?c->quadVS:c->vs,nullptr,0);auto ps=clipped?c->clipPS:quad?c->quadPS:c->ps;
+ if(slots)ps=clipped?c->multiClipPS:c->multiPS;
+ ctx->PSSetShader(!pixels&&c->effect?c->effect:ps,nullptr,0);ctx->GSSetShader(nullptr,nullptr,0);ctx->HSSetShader(nullptr,nullptr,0);ctx->DSSetShader(nullptr,nullptr,0);
  ctx->VSSetConstantBuffers(0,1,&c->settings);ctx->PSSetConstantBuffers(0,1,&c->settings);
  if(c->package&&!pixels) {
   float mode[]={t&&t->coverage?1.f:0.f,settings[6],settings[5],settings[7]};
@@ -323,25 +589,31 @@ static int draw(M2D11 *c,ID3D11RenderTargetView *target,M2D11Texture *t,int blen
  }
  // Unbind the previous source before making it a destination, and bind the
  // new destination before sampling a texture that was previously a target.
- ID3D11ShaderResourceView *empty[5]={};ctx->PSSetShaderResources(0,5,empty);
+ ID3D11ShaderResourceView *empty[8]={};ctx->PSSetShaderResources(0,8,empty);
  ctx->OMSetRenderTargets(1,&target,nullptr);
  int generated=0;
- if(t&&t->mipmapped&&t->mipDirty){
-  ctx->GenerateMips(t->view);t->mipDirty=0;generated=1;
- }
- ID3D11ShaderResourceView *image=t?t->view:nullptr;ctx->PSSetShaderResources(0,1,&image);ctx->PSSetSamplers(0,1,&c->samplers[t?t->filtered:0]);
- for(int i=0;i<4;i++) {
-  M2D11Texture *texture=c->package&&!pixels?c->auxiliary[i]:nullptr;
+ ID3D11ShaderResourceView *views[8]={};
+ ID3D11SamplerState *filters[8]={};
+ const int bindings=slots?slots:(c->package&&!pixels?5:1);
+ for(int i=0;i<bindings;++i){
+  auto texture=slots?sources[i]:(i?c->auxiliary[i-1]:t);
   if(texture&&texture->mipmapped&&texture->mipDirty){ctx->GenerateMips(texture->view);texture->mipDirty=0;++generated;}
-  ID3D11ShaderResourceView *view=texture?texture->view:nullptr;
-  ctx->PSSetShaderResources(i+1,1,&view);
-  ctx->PSSetSamplers(i+1,1,&c->samplers[texture?texture->filtered:0]);
+  views[i]=texture?texture->view:nullptr;
+  filters[i]=c->samplers[texture?texture->filtered:0];
  }
+ ctx->PSSetShaderResources(0,bindings,views);
+ ctx->PSSetSamplers(0,bindings,filters);
+ if(metrics&&slots){metrics[5]++;metrics[6]+=slots;}
  ctx->OMSetBlendState(blend<=5?c->blends[blend-1]:c->customBlends[blend],nullptr,0xffffffff);ctx->OMSetDepthStencilState(c->depth,0);
- D3D11_VIEWPORT viewport={0,0,(float)c->width,(float)c->height,0,1};ctx->RSSetViewports(1,&viewport);ctx->RSSetState(c->raster);ctx->RSSetScissorRects(1,&c->clip);
- ctx->Draw(count,0);return check(c->device->GetDeviceRemovedReason(),"Draw triangles")?1+generated:0;
+ D3D11_VIEWPORT viewport={0,0,(float)c->width,(float)c->height,0,1};ctx->RSSetViewports(1,&viewport);ctx->RSSetState(c->raster);ctx->RSSetScissorRects(1,&scissor);
+ if(metrics){metrics[0]++;if(quad)metrics[2]+=count;if(clipped)metrics[3]++;}
+ if(quad)ctx->DrawInstanced(4,count,0,0);else ctx->Draw(count,0);
+ return check(c->device->GetDeviceRemovedReason(),"Draw triangles")?1+generated:0;
 }
-int m2d11_submit(M2D11 *c,ID3D11RenderTargetView *target,M2D11Texture *t,int blend,const float *v,int count,int premult){return draw(c,target,t,blend,v,count,false,premult!=0);}
+int m2d11_submit(M2D11 *c,ID3D11RenderTargetView *target,M2D11Texture *t,int blend,const float *v,int count,int premult,long long *metrics,int quad,const QuadClip *clips,M2D11Texture **sources,int slots,int retention){
+ if(quad&&!m2d11_quads(c))return 0;
+ return draw(c,target,t,blend,v,count,false,premult!=0,metrics,quad!=0,clips,sources,slots,retention);
+}
 int m2d11_clear(M2D11 *c,ID3D11RenderTargetView *target,int bars,int r,int g,int b,float a,int br,int bg,int bb,int premult){
  float rgba[]={r/255.f,g/255.f,b/255.f,a};
  if(premult)for(int i=0;i<3;++i)rgba[i]*=a;

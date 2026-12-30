@@ -4,7 +4,7 @@ about: Radius is measured in full-resolution source pixels. Reduction and enlarg
 End Rem
 Type TMax2DScaledBlur
 	Private
-	Field drawingState:TLayerDrawingState=New TLayerDrawingState
+	Field drawingState:TLayerDrawingState = New TLayerDrawingState
 	Field radius:Float = 8
 	Field horizontal:TMax2DBlurEffect = CreateBlurEffect()
 	Field vertical:TMax2DBlurEffect = CreateBlurEffect(4, False)
@@ -16,7 +16,10 @@ Type TMax2DScaledBlur
 	about: Apply checks that the supplied reduction levels can accommodate this radius. Zero still performs reduction/enlargement when levels are supplied; use no levels for an identity blur.
 	End Rem
 	Method SetRadius(value:Float)
-		If value < 0 Or IsNan(value) Or IsInf(value) Then Throw "Max2D Effects: scaled blur radius must be finite and nonnegative"
+		If value < 0 Or IsNan(value) Or IsInf(value) Then
+			Throw "Max2D Effects: scaled blur radius must be finite and nonnegative"
+		End If
+
 		radius = value
 	End Method
 
@@ -37,28 +40,59 @@ Type TMax2DScaledBlur
 	about: The radius must fit a four-pixel kernel in both dimensions at the selected resolution. All images must be distinct. Source, levels and scratch require FILTEREDIMAGE without MIPMAPPEDIMAGE. The operation makes one draw per reduction, two blur draws and one enlargement when levels exist. Warm calls reuse private drawing state and allocation-free value snapshots for per-pass output views, with no images, arrays or effect descriptions. Reentrant calls use a separate caller scope. Target views and caller drawing state are restored on success and failure. Parameters, images and shader support are validated before pixel writes; a later runtime failure does not roll back pixels. Pad source content to retain the blur halo; reduction uses clamped bilinear sampling and odd dimensions are approximate. Rerun only when content or settings change.
 	End Rem
 	Method Apply(source:TRenderImage, destination:TRenderImage, levels:TRenderImage[], scratch:TRenderImage)
-		If Not source Or Not destination Or Not scratch Then Throw "Max2D Effects: scaled blur requires source, destination, scratch"
-		If source = destination Or source = scratch Or destination = scratch Then Throw "Max2D Effects: scaled blur images must be distinct"
-		If source.width <> destination.width Or source.height <> destination.height Then Throw "Max2D Effects: scaled blur destination dimensions must match source"
+		If Not source Or Not destination Or Not scratch Then
+			Throw "Max2D Effects: scaled blur requires source, destination, scratch"
+		End If
+
+		If source = destination Or source = scratch Or destination = scratch Then
+			Throw "Max2D Effects: scaled blur images must be distinct"
+		End If
+
+		If source.width <> destination.width Or source.height <> destination.height Then
+			Throw "Max2D Effects: scaled blur destination dimensions must match source"
+		End If
+
 		CheckBlurSampling(source)
 		CheckBlurSampling(scratch)
 		Local smallest:TRenderImage = source
 		For Local i:Int = 0 Until levels.Length
 			Local level:TRenderImage = levels[i]
-			If Not level Then Throw "Max2D Effects: scaled blur level is null"
-			If level = source Or level = destination Or level = scratch Then Throw "Max2D Effects: scaled blur level aliases another image"
+			If Not level Then
+				Throw "Max2D Effects: scaled blur level is null"
+			End If
+
+			If level = source Or level = destination Or level = scratch Then
+				Throw "Max2D Effects: scaled blur level aliases another image"
+			End If
+
 			For Local j:Int = 0 Until i
-				If level = levels[j] Then Throw "Max2D Effects: scaled blur levels must be distinct"
+				If level = levels[j] Then
+					Throw "Max2D Effects: scaled blur levels must be distinct"
+				End If
 			Next
-			If level.width <> (smallest.width + 1) / 2 Or level.height <> (smallest.height + 1) / 2 Then Throw "Max2D Effects: each scaled blur level must halve the preceding dimensions, rounded up"
-			If level.width = smallest.width And level.height = smallest.height Then Throw "Max2D Effects: scaled blur level must reduce image size"
+
+			If level.width <> (smallest.width + 1) / 2 Or level.height <> (smallest.height + 1) / 2 Then
+				Throw "Max2D Effects: each scaled blur level must halve the preceding dimensions, rounded up"
+			End If
+
+			If level.width = smallest.width And level.height = smallest.height Then
+				Throw "Max2D Effects: scaled blur level must reduce image size"
+			End If
+
 			CheckBlurSampling(level)
 			smallest = level
 		Next
-		If scratch.width <> smallest.width Or scratch.height <> smallest.height Then Throw "Max2D Effects: scaled blur scratch must match the smallest level"
+
+		If scratch.width <> smallest.width Or scratch.height <> smallest.height Then
+			Throw "Max2D Effects: scaled blur scratch must match the smallest level"
+		End If
+
 		Local rx:Float = radius * Float(smallest.width) / source.width
 		Local ry:Float = radius * Float(smallest.height) / source.height
-		If rx > 4 Or ry > 4 Then Throw "Max2D Effects: scaled blur radius requires more reduction levels"
+		If rx > 4 Or ry > 4 Then
+			Throw "Max2D Effects: scaled blur radius requires more reduction levels"
+		End If
+
 		horizontal.SetRadius(rx)
 		vertical.SetRadius(ry)
 
@@ -76,9 +110,13 @@ Type TMax2DScaledBlur
 			For Local level:TRenderImage = EachIn levels
 				CheckScaledBlurTarget(level)
 			Next
+
 			CheckScaledBlurTarget(scratch, horizontal)
 			Local verticalTarget:TRenderImage = destination
-			If levels.Length Then verticalTarget = smallest
+			If levels.Length Then
+				verticalTarget = smallest
+			End If
+
 			CheckScaledBlurTarget(verticalTarget, vertical)
 			CheckScaledBlurTarget(destination)
 			Local input:TRenderImage = source
@@ -86,9 +124,12 @@ Type TMax2DScaledBlur
 				ScaledBlurPass(input, level)
 				input = level
 			Next
+
 			ScaledBlurPass(input, scratch, horizontal)
 			ScaledBlurPass(scratch, verticalTarget, vertical)
-			If levels.Length Then ScaledBlurPass(smallest, destination)
+			If levels.Length Then
+				ScaledBlurPass(smallest, destination)
+			End If
 		Finally
 			scope.Close()
 		End Try
@@ -109,7 +150,9 @@ End Function
 Private
 
 Function CheckBlurSampling(image:TRenderImage)
-	If Not (image.flags & FILTEREDIMAGE) Or (image.flags & MIPMAPPEDIMAGE) Then Throw "Max2D Effects: scaled blur inputs require filtering without mipmaps"
+	If Not (image.flags & FILTEREDIMAGE) Or (image.flags & MIPMAPPEDIMAGE) Then
+		Throw "Max2D Effects: scaled blur inputs require filtering without mipmaps"
+	End If
 End Function
 
 Function ScaledBlurPass(source:TRenderImage, target:TRenderImage, effect:TMax2DImageEffect = Null)
@@ -131,7 +174,9 @@ Function CheckScaledBlurTarget(target:TRenderImage, effect:TMax2DImageEffect = N
 	' selected, as PrepareChainTarget/Close did, without modifying its view.
 	SetRenderImage(target)
 	If effect Then
-		If Not Max2DSupportsImageEffect(effect) Then Throw "Max2D Effects: scaled blur unsupported for output target"
+		If Not Max2DSupportsImageEffect(effect) Then
+			Throw "Max2D Effects: scaled blur unsupported for output target"
+		End If
 	End If
 End Function
 
